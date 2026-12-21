@@ -1,0 +1,1 @@
+{"description":"Help — auxilio vial en vivo: servidor compartido + app web (cliente y proveedor en teléfonos distintos).","engines":{"node":">=22.5"},"main":"server.js","name":"help-en-vivo","private":true,"scripts":{"start":"node server.js","test":"node probar-flujo.mjs"},"version":"1.0.0"}
