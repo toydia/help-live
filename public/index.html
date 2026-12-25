@@ -143,6 +143,13 @@
   .big-price{ font-size:30px; font-weight:800; }
   .big-price .d{ color:var(--amber); }
 
+  /* ---------- aviso: pronto en tu ciudad (v2.0) ---------- */
+  .pronto{ background:var(--amber); color:#111; border-radius:18px; padding:20px 16px;
+    text-align:center; margin:18px 0 4px; }
+  .pronto .t{ font-size:26px; font-weight:800; line-height:1.15; }
+  .pronto .s{ font-size:15.5px; margin-top:6px; line-height:1.4; }
+  .svc:disabled{ opacity:.5; cursor:default; }
+
   /* ---------- tarjetas / pagos ---------- */
   .paybanner{ border-radius:16px; padding:15px 16px; margin-bottom:14px; font-size:16.5px;
     line-height:1.45; }
@@ -164,6 +171,8 @@
       <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
     </div>
     <p class="tagline">Auxilio vial global.</p>
+
+    <div class="pronto"><div class="t">Pronto en tu ciudad</div><div class="s">Los servicios todavía no están disponibles.</div></div>
 
     <div class="toggle" id="roleToggle">
       <button type="button" id="tg-user" class="on">Usuario</button>
@@ -246,6 +255,7 @@
     </div>
     <div class="sheet">
       <div class="grab"></div>
+      <div class="pronto" style="margin-top:4px"><div class="t">Pronto en tu ciudad</div><div class="s">Los servicios todavía no están disponibles.</div></div>
       <div id="cardBanner"></div>
       <div id="svcList"></div>
       <button type="button" class="btn-ghost" id="btnLogoutUser">Cerrar sesión</button>
@@ -462,7 +472,7 @@ var pendingSvc = null, myCoords = null;
 function renderServices(){
   var html = "";
   SERVICES.forEach(function(s){
-    html += '<button type="button" class="svc" data-svc="'+s.id+'">'
+    html += '<button type="button" class="svc"'+(s.id==="corriente" ? "" : " disabled")+' data-svc="'+s.id+'">'
       + '<span class="ic">' + (s.img ? '<img src="'+s.img+'" alt="">'
         : '<svg width="34" height="34" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5" fill="none" stroke="#f5a400" stroke-width="2.2"/><path d="M11.5 11.5 L20 3 M16.5 6.5 l3 3 M14 9 l2.5 2.5" stroke="#111" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>')
       + '</span><span class="tx"><span class="nm">'+s.name+'</span>'
