@@ -142,6 +142,16 @@
   @keyframes flash{ 0%,100%{ background:var(--card);} 50%{ background:#fdeec9;} }
   .big-price{ font-size:30px; font-weight:800; }
   .big-price .d{ color:var(--amber); }
+
+  /* ---------- tarjetas / pagos ---------- */
+  .paybanner{ border-radius:16px; padding:15px 16px; margin-bottom:14px; font-size:16.5px;
+    line-height:1.45; }
+  .paybanner.warn{ background:#fdeec9; color:#7a5200; }
+  .paybanner.good{ background:#d7f3e0; color:#166534; }
+  .paybanner button{ margin-top:10px; }
+  .stripebox{ background:#fff; border:2px solid #ddd; border-radius:12px; padding:15px 14px; }
+  .testnote{ background:#eef2ff; color:#3730a3; border-radius:12px; padding:11px 13px;
+    font-size:14.5px; line-height:1.45; margin-bottom:14px; }
 </style>
 </head>
 <body>
@@ -199,7 +209,10 @@
       <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
       <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
     </div>
-    <button type="button" class="chip" id="btnMyReqs">Mis solicitudes</button>
+    <div>
+      <button type="button" class="chip" id="btnMyCard">💳 Mi tarjeta</button>
+      <button type="button" class="chip" id="btnMyReqs">Mis solicitudes</button>
+    </div>
   </div>
 
   <!-- vista: servicios -->
@@ -233,6 +246,7 @@
     </div>
     <div class="sheet">
       <div class="grab"></div>
+      <div id="cardBanner"></div>
       <div id="svcList"></div>
       <button type="button" class="btn-ghost" id="btnLogoutUser">Cerrar sesión</button>
     </div>
@@ -257,6 +271,33 @@
     <div id="myReqList"></div>
     <button type="button" class="btn-ghost" id="btnBackHome2">← Volver a los servicios</button>
   </div>
+
+  <!-- vista: mi tarjeta (para pagar) -->
+  <div id="user-card" class="pad hidden">
+    <h2 class="sec" style="margin-top:4px">💳 Mi tarjeta</h2>
+    <p class="note" style="margin-top:0">El pago de los servicios es <b>solo con tarjeta</b>.
+      Sin tarjeta registrada no puedes pedir servicio.</p>
+    <div id="cardStatus"></div>
+    <div id="cardTestNote"></div>
+    <div id="stripeCardBox" class="hidden">
+      <label class="f">Datos de tu tarjeta</label>
+      <div class="stripebox" id="stripe-card-el"></div>
+    </div>
+    <div id="simCardForm">
+      <label class="f" for="cc-num">Número de tarjeta</label>
+      <input class="in" id="cc-num" type="text" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off">
+      <label class="f" for="cc-exp">Vence (MM/AA)</label>
+      <input class="in" id="cc-exp" type="text" inputmode="numeric" placeholder="12/34" autocomplete="off">
+      <label class="f" for="cc-cvc">CVC</label>
+      <input class="in" id="cc-cvc" type="text" inputmode="numeric" placeholder="123" autocomplete="off">
+    </div>
+    <p class="err" id="cardErr"></p>
+    <p class="ok" id="cardOk"></p>
+    <div style="height:8px"></div>
+    <button type="button" class="btn-amber" id="btnSaveCard">Guardar mi tarjeta</button>
+    <button type="button" class="btn-ghost hidden" id="btnRemoveCard">Quitar mi tarjeta</button>
+    <button type="button" class="btn-ghost" id="btnBackHome3">← Volver a los servicios</button>
+  </div>
 </section>
 
 <!-- ================= PANEL DE PROVEEDOR ================= -->
@@ -274,6 +315,8 @@
       <div><div class="t">Disponible</div><div class="s">Recibir solicitudes de auxilio</div></div>
       <button type="button" class="pill on" id="availPill" aria-label="Disponibilidad"></button>
     </div>
+    <h2 class="sec">💳 Mi tarjeta para recibir pagos</h2>
+    <div id="payoutBox"></div>
     <h2 class="sec">Solicitudes nuevas</h2>
     <div id="newReqList"></div>
     <h2 class="sec">Mis servicios</h2>
@@ -366,8 +409,12 @@ function wire(){
   $("btnLogin").onclick = doLogin;
   $("btnRegister").onclick = doRegister;
   $("btnMyReqs").onclick = function(){ userView("user-requests"); renderMyRequests(); };
+  $("btnMyCard").onclick = function(){ userView("user-card"); renderCardView(); };
+  $("btnSaveCard").onclick = saveCard;
+  $("btnRemoveCard").onclick = removeCard;
   $("btnBackHome1").onclick = function(){ userView("user-home"); };
   $("btnBackHome2").onclick = function(){ userView("user-home"); };
+  $("btnBackHome3").onclick = function(){ userView("user-home"); renderCardBanner(); };
   $("btnAdjust").onclick = adjustLocation;
   $("btnSendReq").onclick = sendRequest;
   $("btnLogoutUser").onclick = logout;
@@ -398,13 +445,16 @@ function logout(){
 }
 function enterPanel(){
   if(!account) return;
-  if(account.role==="user"){ show("screen-user"); userView("user-home"); startUserWatch(); }
+  loadPayConfig();
+  if(account.role==="user"){ show("screen-user"); userView("user-home"); renderCardBanner(); startUserWatch(); }
   else { show("screen-prov");
     $("provHello").textContent = "Hola, " + account.name + " · " + (svcById(account.service)?svcById(account.service).name:"") + (account.zone?(" · "+account.zone):"");
     $("availPill").classList.toggle("on", !!account.available);
-    renderProvider(); startProvWatch(); }
+    api("GET", "/api/provider/payout/status").then(function(j){ account = j.account; renderPayout(); renderProvider(); })
+      .catch(function(){ renderPayout(); renderProvider(); });
+    startProvWatch(); }
 }
-function userView(id){ ["user-home","user-confirm","user-requests"].forEach(function(x){
+function userView(id){ ["user-home","user-confirm","user-requests","user-card"].forEach(function(x){
   $(x).classList.toggle("hidden", x!==id); }); window.scrollTo(0,0); }
 
 /* ============ usuario: servicios y pedido ============ */
@@ -434,6 +484,8 @@ function adjustLocation(){
   } else { $("coordsTxt").textContent = "Este aparato no dio ubicación: escribe tu referencia al confirmar el pedido."; }
 }
 function openConfirm(id){ pendingSvc = svcById(id); if(!pendingSvc) return;
+  if(account && !account.card){ userView("user-card"); renderCardView();
+    $("cardErr").textContent = "Primero registra tu tarjeta: el pago es solo con tarjeta."; return; }
   $("cfBody").innerHTML = '<p class="note" style="margin-top:0">Vas a pedir:</p>'
     + '<div style="font-size:24px;font-weight:800">'+pendingSvc.name+'</div>'
     + '<div class="big-price"><span class="d">$</span>'+money(pendingSvc.price).slice(1)+'</div>'
@@ -459,6 +511,7 @@ function reqCard(r, mine){
     + '<div class="meta">'+money(r.price)+' · '+new Date(r.ts).toLocaleString("es-MX")+'<br>'
     + '📍 '+esc(r.ref) + (r.car ? '<br>🚗 '+esc(r.car) : '')
     + (mine && r.provName ? '<br>Proveedor: '+esc(r.provName) : '')
+    + (r.payment ? '<br>💳 Pago con tarjeta: '+(r.payment==="preparado"||r.payment==="preparado_simulado" ? 'preparado' : esc(r.payment)) : '')
     + (!mine ? '<br>Cliente: '+esc(r.userName)+' · '+esc(r.userPhone) : '')
     + '</div></div>';
 }
@@ -482,7 +535,131 @@ var userTimer = null;
 function startUserWatch(){ if(userTimer) return;
   userTimer = setInterval(function(){ if(!$("user-requests").classList.contains("hidden")) renderMyRequests(); }, 4000); }
 
+/* ============ tarjetas / pagos (Stripe; solo tarjeta, sin efectivo) ============ */
+var payConfig = { mode:"simulado", publishableKey:"" };
+var stripeObj = null, stripeCardEl = null;
+function loadPayConfig(){
+  api("GET", "/api/payments/config").then(function(j){
+    payConfig = j;
+    if(payConfig.mode !== "simulado" && payConfig.publishableKey) setupStripe();
+    renderCardBanner(); if(account && account.role==="prov") renderPayout();
+    if(account && account.role==="user" && !$("user-card").classList.contains("hidden")) renderCardView();
+  }).catch(function(){});
+}
+function setupStripe(){
+  if(stripeObj) return;
+  var s = document.createElement("script");
+  s.src = "https://js.stripe.com/v3/";
+  s.onload = function(){
+    try{
+      stripeObj = Stripe(payConfig.publishableKey);
+      var els = stripeObj.elements();
+      stripeCardEl = els.create("card", { hidePostalCode:true,
+        style:{ base:{ fontSize:"18px" } } });
+      stripeCardEl.mount("#stripe-card-el");
+      $("stripeCardBox").classList.remove("hidden");
+      $("simCardForm").classList.add("hidden");
+    }catch(e){}
+  };
+  document.head.appendChild(s);
+}
+function renderCardBanner(){
+  var box = $("cardBanner"); if(!box || !account) return;
+  if(account.card){
+    box.innerHTML = '<div class="paybanner good">💳 Pagas con tu tarjeta '
+      + esc(account.card.brand) + ' ···· ' + esc(account.card.last4)
+      + '<br><button type="button" class="btn-outline" id="bbCard">Cambiar mi tarjeta</button></div>';
+  } else {
+    box.innerHTML = '<div class="paybanner warn"><b>⚠️ Todavía no tienes tarjeta.</b>'
+      + ' El pago es solo con tarjeta: regístrala para poder pedir servicio.'
+      + '<br><button type="button" class="btn-black" id="bbCard">Registrar mi tarjeta</button></div>';
+  }
+  $("bbCard").onclick = function(){ userView("user-card"); renderCardView(); };
+}
+function renderCardView(){
+  $("cardErr").textContent = ""; $("cardOk").textContent = "";
+  $("cardTestNote").innerHTML = payConfig.mode === "simulado"
+    ? '<div class="testnote"><b>Modo de prueba:</b> usa la tarjeta 4242 4242 4242 4242, '
+      + 'cualquier fecha futura y cualquier CVC. No se guarda el número: solo la marca y los últimos 4 dígitos.</div>' : '';
+  if(account && account.card){
+    $("cardStatus").innerHTML = '<div class="paybanner good">Tu tarjeta actual: '
+      + esc(account.card.brand) + ' ···· ' + esc(account.card.last4) + '</div>';
+    $("btnRemoveCard").classList.remove("hidden");
+    $("btnSaveCard").textContent = "Cambiar mi tarjeta";
+  } else {
+    $("cardStatus").innerHTML = '<div class="paybanner warn">Aún no registras tu tarjeta.</div>';
+    $("btnRemoveCard").classList.add("hidden");
+    $("btnSaveCard").textContent = "Guardar mi tarjeta";
+  }
+  if(payConfig.mode !== "simulado" && payConfig.publishableKey){
+    $("stripeCardBox").classList.remove("hidden");
+    $("simCardForm").classList.add("hidden");
+    if(!stripeObj) setupStripe();
+  }
+}
+function saveCard(){
+  $("cardErr").textContent = ""; $("cardOk").textContent = "";
+  var done = function(j){ account = j.account; renderCardView(); renderCardBanner();
+    $("cardOk").textContent = "Tarjeta guardada. Ya puedes pedir servicio."; };
+  if(payConfig.mode !== "simulado" && stripeObj && stripeCardEl){
+    stripeObj.createPaymentMethod({ type:"card", card: stripeCardEl }).then(function(res){
+      if(res.error){ $("cardErr").textContent = res.error.message; return; }
+      api("POST", "/api/user/card", { paymentMethod: res.paymentMethod.id })
+        .then(done).catch(function(e){ $("cardErr").textContent = e.message; });
+    });
+    return;
+  }
+  var num = $("cc-num").value.replace(/\D/g,"");
+  if(num.length < 15){ $("cardErr").textContent = "Escribe el número completo de la tarjeta."; return; }
+  api("POST", "/api/user/card", { number: num, exp: $("cc-exp").value, cvc: $("cc-cvc").value })
+    .then(done).catch(function(e){ $("cardErr").textContent = e.message; });
+}
+function removeCard(){
+  api("DELETE", "/api/user/card").then(function(j){
+    account = j.account; renderCardView(); renderCardBanner();
+  }).catch(function(e){ $("cardErr").textContent = e.message; });
+}
+
 /* ============ proveedor ============ */
+function renderPayout(){
+  var box = $("payoutBox"); if(!box || !account) return;
+  if(account.payoutReady){
+    box.innerHTML = '<div class="paybanner good">✅ Recibes tus pagos en: '
+      + esc((account.payout && account.payout.brand) || "Stripe") + ' ···· '
+      + esc((account.payout && account.payout.last4) || "") + '</div>';
+    return;
+  }
+  var html = '<div class="paybanner warn"><b>⚠️ Aún no registras dónde recibir pagos.</b>'
+    + ' Sin tu tarjeta para recibir pagos no puedes aceptar servicios.</div>';
+  if(payConfig.mode === "simulado"){
+    html += '<div class="testnote"><b>Modo de prueba:</b> usa la tarjeta 4242 4242 4242 4242. '
+      + 'No se guarda el número: solo la marca y los últimos 4 dígitos.</div>'
+      + '<label class="f" for="pc-num">Número de tu tarjeta para recibir</label>'
+      + '<input class="in" id="pc-num" type="text" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off">'
+      + '<p class="err" id="payoutErr"></p><div style="height:8px"></div>'
+      + '<button type="button" class="btn-amber" id="btnSavePayout">Guardar mi tarjeta para recibir</button>';
+  } else {
+    html += '<p class="err" id="payoutErr"></p>'
+      + '<button type="button" class="btn-amber" id="btnSavePayout">Registrar dónde recibir pagos (Stripe)</button>'
+      + '<p class="note">Stripe te pedirá tus datos y tu tarjeta o cuenta bancaria en su página segura.</p>';
+  }
+  box.innerHTML = html;
+  $("btnSavePayout").onclick = savePayout;
+}
+function savePayout(){
+  var err = $("payoutErr"); if(err) err.textContent = "";
+  if(payConfig.mode === "simulado"){
+    var num = $("pc-num").value.replace(/\D/g,"");
+    if(num.length < 15){ if(err) err.textContent = "Escribe el número completo de la tarjeta."; return; }
+    api("POST", "/api/provider/payout", { number: num }).then(function(j){
+      account = j.account; renderPayout(); renderProvider();
+    }).catch(function(e){ if(err) err.textContent = e.message; });
+    return;
+  }
+  api("POST", "/api/provider/payout", {}).then(function(j){
+    if(j.url) location.href = j.url;
+  }).catch(function(e){ if(err) err.textContent = e.message; });
+}
 var knownPending = null, provTimer = null;
 function toggleAvail(){
   var pill = $("availPill");
@@ -496,9 +673,12 @@ function renderProvider(){
   Promise.all([ api("GET", "/api/provider/available"), api("GET", "/api/provider/mine") ])
   .then(function(res){
     var news = res[0].requests;
+    var canAccept = !!(account && account.payoutReady);
     $("newReqList").innerHTML = news.length ? news.map(function(r){
-      return reqCard(r,false).replace("</div></div>",
-        '<div class="acts"><button type="button" class="b-acc" data-accept="'+r.id+'">Aceptar servicio</button></div></div></div>');
+      var btn = canAccept
+        ? '<div class="acts"><button type="button" class="b-acc" data-accept="'+r.id+'">Aceptar servicio</button></div>'
+        : '<div class="acts"><button type="button" class="b-soft" disabled>Registra tu tarjeta para recibir pagos para poder aceptar</button></div>';
+      return reqCard(r,false).replace("</div></div>", btn + '</div></div>');
     }).join("") : '<p class="empty">No hay solicitudes nuevas por ahora.</p>';
     var mine = res[1].requests.filter(function(r){ return r.status!=="completada" && r.status!=="cancelada"; });
     $("mySvcList").innerHTML = mine.length ? mine.map(function(r){
