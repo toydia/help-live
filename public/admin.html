@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Help · Administrador</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#111111">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<style>
+  :root{ --amber:#f5a400; --ink:#111; --gray:#6f6f6f; --line:#e7e7e7; --card:#f4f4f5; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; padding:0; background:#fff; color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  button{ font-family:inherit; cursor:pointer; }
+  input{ font-family:inherit; }
+  .hidden{ display:none !important; }
+  .pad{ padding:22px 18px 34px; max-width:640px; margin:0 auto; }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand .logo{ width:52px; height:52px; border-radius:14px; background:#000;
+    display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+  .brand .word{ font-size:34px; font-weight:800; line-height:1; }
+  .brand .word .dot{ color:var(--amber); }
+  h1{ font-size:28px; margin:22px 0 6px; }
+  .sub{ color:var(--gray); font-size:17px; line-height:1.45; margin:0 0 8px; }
+  label.f{ display:block; font-size:19px; font-weight:700; margin:20px 0 8px; }
+  input.in{ width:100%; padding:16px 14px; font-size:20px; border:0;
+    border-radius:12px; background:var(--card); color:var(--ink); }
+  input.code{ font-size:30px; text-align:center; letter-spacing:10px; font-weight:800; }
+  .btn-amber{ width:100%; background:var(--amber); border:0; color:#111;
+    border-radius:14px; padding:17px 10px; font-size:20px; font-weight:800; margin-top:18px; }
+  .btn-black{ width:100%; background:#111; border:0; color:#fff;
+    border-radius:14px; padding:16px 10px; font-size:19px; font-weight:700; margin-top:12px; }
+  .btn-ghost{ width:100%; background:transparent; border:0; color:var(--gray);
+    padding:14px; font-size:16px; font-weight:600; margin-top:8px; }
+  .err{ color:#d43a2a; font-size:17px; min-height:22px; margin:12px 2px 0; }
+  .ok{ color:#1c7c34; font-size:17px; min-height:22px; margin:12px 2px 0; }
+  .svc{ background:var(--card); border-radius:18px; padding:18px 16px; margin-bottom:16px; }
+  .svc .nm{ font-size:23px; font-weight:800; }
+  .svc .row{ display:flex; gap:10px; align-items:center; margin-top:14px; }
+  .svc .row input{ flex:1; padding:14px; font-size:21px; border:0; border-radius:12px;
+    background:#fff; color:var(--ink); min-width:0; }
+  .svc .save{ background:#111; color:#fff; border:0; border-radius:12px;
+    padding:14px 18px; font-size:18px; font-weight:700; white-space:nowrap; }
+  .svc .del{ width:100%; background:#fff; border:2px solid #e3b1ac; color:#b3261e;
+    border-radius:12px; padding:13px; font-size:17px; font-weight:700; margin-top:14px; }
+  .svc .del.confirm{ background:#b3261e; border-color:#b3261e; color:#fff; }
+  .switch{ display:flex; align-items:center; justify-content:space-between; margin-top:14px; }
+  .switch .t{ font-size:19px; font-weight:700; }
+  .switch .s{ color:var(--gray); font-size:14.5px; margin-top:2px; }
+  .pill{ width:62px; height:34px; border-radius:999px; background:#cfcfd4; border:0;
+    position:relative; flex:0 0 auto; }
+  .pill::after{ content:""; position:absolute; top:3px; left:3px; width:28px; height:28px;
+    border-radius:50%; background:#fff; transition:left .15s; }
+  .pill.on{ background:#22a355; }
+  .pill.on::after{ left:31px; }
+  h2.sec{ font-size:23px; margin:30px 0 12px; }
+  .testnote{ background:#eef2ff; color:#3730a3; border-radius:12px; padding:13px 15px;
+    font-size:17px; line-height:1.45; margin-top:14px; }
+</style>
+</head>
+<body>
+<div class="pad">
+  <div class="brand">
+    <div class="logo"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
+    <div class="word">Help<span class="dot">.</span></div>
+  </div>
+
+  <!-- ===== primer uso: crear la clave y registrar el teléfono ===== -->
+  <section id="adm-setup" class="hidden">
+    <h1>Crea tu clave de administrador</h1>
+    <p class="sub">Es una sola vez. Con esta clave y un código que llegará
+      por mensaje de texto a tu teléfono podrás entrar a cambiar precios
+      y prender o apagar servicios.</p>
+    <label class="f" for="su-clave">Tu clave</label>
+    <input class="in" id="su-clave" type="password" autocomplete="new-password" placeholder="Mínimo 6 letras o números">
+    <label class="f" for="su-clave2">Escribe tu clave otra vez</label>
+    <input class="in" id="su-clave2" type="password" autocomplete="new-password" placeholder="La misma clave">
+    <label class="f" for="su-tel">Tu número de teléfono (donde llegará el código)</label>
+    <input class="in" id="su-tel" type="tel" inputmode="tel" autocomplete="off" placeholder="Ej. 33 1234 5678">
+    <p class="err" id="su-err"></p>
+    <button type="button" class="btn-amber" id="btnSetup">Crear mi clave</button>
+  </section>
+
+  <!-- ===== paso 1: la clave ===== -->
+  <section id="adm-login" class="hidden">
+    <h1>Administrador</h1>
+    <p class="sub">Escribe tu clave. Después te mandamos un código por
+      mensaje de texto a tu teléfono.</p>
+    <label class="f" for="li-clave">Tu clave</label>
+    <input class="in" id="li-clave" type="password" autocomplete="current-password" placeholder="Tu clave de administrador">
+    <p class="err" id="li-err"></p>
+    <button type="button" class="btn-amber" id="btnLogin">Entrar</button>
+    <button type="button" class="btn-ghost" id="btnBack1">← Volver a la app</button>
+  </section>
+
+  <!-- ===== paso 2: el código del SMS ===== -->
+  <section id="adm-code" class="hidden">
+    <h1>Escribe el código</h1>
+    <p class="sub">Te mandamos un código de 6 números por mensaje de texto.
+      Vence en 10 minutos.</p>
+    <div id="codeTest"></div>
+    <label class="f" for="co-codigo">Código de 6 números</label>
+    <input class="in code" id="co-codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+    <p class="err" id="co-err"></p>
+    <button type="button" class="btn-amber" id="btnVerify">Abrir el panel</button>
+    <button type="button" class="btn-ghost" id="btnBack2">← Volver</button>
+  </section>
+
+  <!-- ===== el panel ===== -->
+  <section id="adm-panel" class="hidden">
+    <h1>Tus servicios</h1>
+    <p class="sub">Cambia los precios, prende o apaga servicios y agrega
+      o quita servicios. Los cambios se ven en la app al momento.</p>
+    <p class="ok" id="pn-ok"></p>
+    <p class="err" id="pn-err"></p>
+    <div id="svcList"></div>
+
+    <h2 class="sec">Agregar un servicio</h2>
+    <label class="f" for="nw-name">Nombre del servicio nuevo</label>
+    <input class="in" id="nw-name" type="text" autocomplete="off" placeholder="Ej. Cerrajero">
+    <label class="f" for="nw-price">Precio ($)</label>
+    <input class="in" id="nw-price" type="number" inputmode="numeric" min="1" placeholder="Ej. 400">
+    <button type="button" class="btn-black" id="btnAdd">Agregar servicio</button>
+
+    <h2 class="sec">Cambiar mi clave</h2>
+    <label class="f" for="cp-actual">Mi clave de ahora</label>
+    <input class="in" id="cp-actual" type="password" autocomplete="current-password">
+    <label class="f" for="cp-nueva">Clave nueva</label>
+    <input class="in" id="cp-nueva" type="password" autocomplete="new-password">
+    <label class="f" for="cp-nueva2">Clave nueva otra vez</label>
+    <input class="in" id="cp-nueva2" type="password" autocomplete="new-password">
+    <p class="err" id="cp-err"></p>
+    <p class="ok" id="cp-ok"></p>
+    <button type="button" class="btn-black" id="btnPass">Guardar mi clave nueva</button>
+
+    <div style="height:16px"></div>
+    <button type="button" class="btn-ghost" id="btnLogout">Salir del panel</button>
+    <button type="button" class="btn-ghost" id="btnBack3">← Volver a la app</button>
+  </section>
+</div>
+
+<script>
+"use strict";
+var TOK_KEY = "helpadmin_v1";
+var adminToken = null, pendingCode = null;
+function $(id){ return document.getElementById(id); }
+function esc(s){ return (s||"").replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function money(n){ return "$" + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function api(method, path, body, useToken){
+  var opts = { method: method, headers: {} };
+  if(useToken && adminToken) opts.headers["Authorization"] = "Bearer " + adminToken;
+  if(body){ opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  return fetch(path, opts).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      if(!r.ok) throw new Error(j.error || "Algo salió mal. Intenta de nuevo.");
+      return j;
+    });
+  }).catch(function(e){
+    if(e && e.message && e.message !== "Failed to fetch") throw e;
+    throw new Error("Sin conexión con el servidor. Revisa tu internet.");
+  });
+}
+function show(id){ ["adm-setup","adm-login","adm-code","adm-panel"].forEach(function(x){
+  $(x).classList.toggle("hidden", x !== id); }); window.scrollTo(0,0); }
+function setToken(t){ adminToken = t;
+  try{ if(t) localStorage.setItem(TOK_KEY, t); else localStorage.removeItem(TOK_KEY); }catch(e){} }
+
+/* ---------- arranque ---------- */
+document.addEventListener("DOMContentLoaded", function(){
+  wire();
+  var stored = null;
+  try{ stored = localStorage.getItem(TOK_KEY); }catch(e){}
+  if(stored){ adminToken = stored; openPanel(); return; }
+  api("GET", "/api/admin/status").then(function(j){
+    show(j.configurado ? "adm-login" : "adm-setup");
+  }).catch(function(){ show("adm-login"); });
+});
+function wire(){
+  $("btnSetup").onclick = doSetup;
+  $("btnLogin").onclick = doLogin;
+  $("btnVerify").onclick = doVerify;
+  $("btnAdd").onclick = doAdd;
+  $("btnPass").onclick = doPass;
+  $("btnLogout").onclick = doLogout;
+  $("btnBack1").onclick = function(){ location.href = "/"; };
+  $("btnBack3").onclick = function(){ location.href = "/"; };
+  $("btnBack2").onclick = function(){ show("adm-login"); };
+}
+
+/* ---------- primer uso ---------- */
+function doSetup(){
+  $("su-err").textContent = "";
+  api("POST", "/api/admin/setup", { clave: $("su-clave").value,
+    clave2: $("su-clave2").value, telefono: $("su-tel").value }).then(function(j){
+    setToken(j.token); openPanel();
+  }).catch(function(e){ $("su-err").textContent = e.message; });
+}
+
+/* ---------- entrada en dos pasos ---------- */
+function doLogin(){
+  $("li-err").textContent = "";
+  api("POST", "/api/admin/login", { clave: $("li-clave").value }).then(function(j){
+    pendingCode = j.pending;
+    $("codeTest").innerHTML = j.codigoPrueba
+      ? '<div class="testnote"><b>Modo de prueba:</b> tu código es <b>' + esc(j.codigoPrueba) + '</b></div>' : "";
+    $("co-codigo").value = ""; $("co-err").textContent = "";
+    show("adm-code");
+  }).catch(function(e){ $("li-err").textContent = e.message; });
+}
+function doVerify(){
+  $("co-err").textContent = "";
+  api("POST", "/api/admin/verify", { pending: pendingCode,
+    codigo: $("co-codigo").value.replace(/\D/g, "") }).then(function(j){
+    setToken(j.token); pendingCode = null; openPanel();
+  }).catch(function(e){ $("co-err").textContent = e.message; });
+}
+
+/* ---------- panel ---------- */
+function openPanel(){
+  loadServices().then(function(){ show("adm-panel"); }).catch(function(){
+    setToken(null); show("adm-login");
+    $("li-err").textContent = "Tu sesión de administrador venció. Entra de nuevo.";
+  });
+}
+function loadServices(){
+  return api("GET", "/api/admin/services", null, true).then(function(j){
+    var html = "";
+    j.services.forEach(function(s){
+      html += '<div class="svc"><div class="nm">' + esc(s.name) + '</div>'
+        + '<div class="switch"><div><div class="t">' + (s.active ? "Prendido" : "Apagado") + '</div>'
+        + '<div class="s">' + (s.active ? "Los clientes sí lo ven y lo pueden pedir." : "Los clientes no lo ven.") + '</div></div>'
+        + '<button type="button" class="pill' + (s.active ? " on" : "") + '" data-toggle="' + s.id + '" aria-label="Prender o apagar"></button></div>'
+        + '<div class="row"><input type="number" inputmode="numeric" min="1" value="' + s.price + '" id="pr-' + s.id + '" aria-label="Precio">'
+        + '<button type="button" class="save" data-save="' + s.id + '">Guardar precio</button></div>'
+        + '<button type="button" class="del" data-del="' + s.id + '">Quitar este servicio</button></div>';
+    });
+    $("svcList").innerHTML = html || '<p class="sub">No hay servicios. Agrega el primero abajo.</p>';
+    var ts = document.querySelectorAll("[data-toggle]");
+    for(var i=0;i<ts.length;i++) ts[i].onclick = function(){
+      var id = this.getAttribute("data-toggle");
+      var on = !this.classList.contains("on");
+      api("PUT", "/api/admin/services/" + id, { activo: on }, true)
+        .then(function(){ note("Listo: servicio " + (on ? "prendido." : "apagado.")); loadServices(); })
+        .catch(function(e){ err(e.message); });
+    };
+    var sv = document.querySelectorAll("[data-save]");
+    for(var j=0;j<sv.length;j++) sv[j].onclick = function(){
+      var id = this.getAttribute("data-save");
+      var val = Number($("pr-" + id).value);
+      api("PUT", "/api/admin/services/" + id, { precio: val }, true)
+        .then(function(){ note("Precio guardado: " + money(val) + "."); loadServices(); })
+        .catch(function(e){ err(e.message); });
+    };
+    var dl = document.querySelectorAll("[data-del]");
+    for(var k=0;k<dl.length;k++) dl[k].onclick = function(){
+      var btn = this, id = btn.getAttribute("data-del");
+      if(!btn.classList.contains("confirm")){
+        btn.classList.add("confirm");
+        btn.textContent = "¿Seguro? Toca otra vez para quitarlo";
+        setTimeout(function(){ btn.classList.remove("confirm");
+          btn.textContent = "Quitar este servicio"; }, 4000);
+        return;
+      }
+      api("DELETE", "/api/admin/services/" + id, null, true)
+        .then(function(){ note("Servicio quitado."); loadServices(); })
+        .catch(function(e){ err(e.message); });
+    };
+  });
+}
+function note(t){ $("pn-ok").textContent = t; $("pn-err").textContent = ""; }
+function err(t){ $("pn-err").textContent = t; $("pn-ok").textContent = ""; }
+function doAdd(){
+  err(""); note("");
+  api("POST", "/api/admin/services", { nombre: $("nw-name").value,
+    precio: Number($("nw-price").value) }, true).then(function(){
+    $("nw-name").value = ""; $("nw-price").value = "";
+    note("Servicio agregado."); loadServices();
+  }).catch(function(e){ err(e.message); });
+}
+function doPass(){
+  $("cp-err").textContent = ""; $("cp-ok").textContent = "";
+  api("POST", "/api/admin/clave", { actual: $("cp-actual").value,
+    nueva: $("cp-nueva").value, nueva2: $("cp-nueva2").value }, true).then(function(){
+    $("cp-actual").value = ""; $("cp-nueva").value = ""; $("cp-nueva2").value = "";
+    $("cp-ok").textContent = "Clave cambiada.";
+  }).catch(function(e){ $("cp-err").textContent = e.message; });
+}
+function doLogout(){
+  api("POST", "/api/admin/logout", null, true).catch(function(){}).then(function(){
+    setToken(null); location.reload();
+  });
+}
+</script>
+</body>
+</html>

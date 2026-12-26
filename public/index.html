@@ -208,6 +208,7 @@
       <button type="button" class="btn-amber" id="btnRegister">Crear mi cuenta</button>
       <p class="err" id="regErr"></p>
     </div>
+    <p style="text-align:center;margin-top:30px"><a href="/admin.html" style="color:#cfcfcf;font-size:13px;text-decoration:none">Administrador</a></p>
   </div>
 </section>
 
@@ -356,7 +357,11 @@ var SES_KEY = "helpsession_live_v1";
 function money(n){ return "$" + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
 function normPhone(p){ return (p||"").replace(/\D/g,""); }
 function esc(s){ return (s||"").replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
-function svcById(id){ for(var i=0;i<SERVICES.length;i++) if(SERVICES[i].id===id) return SERVICES[i]; return null; }
+var liveServices = null;   /* servicios prendidos según el servidor (panel del dueño) */
+function svcById(id){ var list = liveServices || SERVICES;
+  for(var i=0;i<list.length;i++) if(list[i].id===id) return list[i];
+  for(var j=0;j<SERVICES.length;j++) if(SERVICES[j].id===id) return SERVICES[j];
+  return null; }
 function $(id){ return document.getElementById(id); }
 
 /* ============ sesión y API (el servidor compartido reparte) ============ */
@@ -391,6 +396,7 @@ document.addEventListener("DOMContentLoaded", function(){
   SERVICES.forEach(function(s){ var o=document.createElement("option");
     o.value=s.id; o.textContent=s.name; sel.appendChild(o); });
   renderServices();
+  loadServices();
   wire();
   var stored = getStoredSession();
   if(stored && stored.token){
@@ -470,9 +476,10 @@ function userView(id){ ["user-home","user-confirm","user-requests","user-card"].
 /* ============ usuario: servicios y pedido ============ */
 var pendingSvc = null, myCoords = null;
 function renderServices(){
+  var list = liveServices || SERVICES;
   var html = "";
-  SERVICES.forEach(function(s){
-    html += '<button type="button" class="svc"'+(s.id==="corriente" ? "" : " disabled")+' data-svc="'+s.id+'">'
+  list.forEach(function(s){
+    html += '<button type="button" class="svc" data-svc="'+s.id+'">'
       + '<span class="ic">' + (s.img ? '<img src="'+s.img+'" alt="">'
         : '<svg width="34" height="34" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5" fill="none" stroke="#f5a400" stroke-width="2.2"/><path d="M11.5 11.5 L20 3 M16.5 6.5 l3 3 M14 9 l2.5 2.5" stroke="#111" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>')
       + '</span><span class="tx"><span class="nm">'+s.name+'</span>'
@@ -483,6 +490,27 @@ function renderServices(){
   $("svcList").innerHTML = html;
   var btns = document.querySelectorAll(".svc");
   for(var i=0;i<btns.length;i++) btns[i].onclick = function(){ openConfirm(this.getAttribute("data-svc")); };
+}
+/* Los servicios prendidos, sus nombres y precios vienen del servidor:
+   el dueño los cambia en su panel y aquí se ven al momento. Los que
+   apaga simplemente no aparecen. */
+function loadServices(){
+  fetch("/api/services").then(function(r){ return r.json(); }).then(function(j){
+    if(!j.services || !j.services.length) return;
+    liveServices = j.services.map(function(s){
+      var pres = null;
+      for(var i=0;i<SERVICES.length;i++) if(SERVICES[i].id===s.id) pres = SERVICES[i];
+      return { id: s.id, name: s.name, price: s.price,
+        desc: (pres && pres.desc) || s.descr || "",
+        img: (pres && pres.img) || "",
+        note: (pres && pres.note) || "" };
+    });
+    renderServices();
+    var sel = $("rg-service");
+    if(sel){ sel.innerHTML = "";
+      liveServices.forEach(function(s){ var o = document.createElement("option");
+        o.value = s.id; o.textContent = s.name; sel.appendChild(o); }); }
+  }).catch(function(){});
 }
 function adjustLocation(){
   if(navigator.geolocation){
