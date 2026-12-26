@@ -199,8 +199,8 @@ function wire(){
   $("btnAdd").onclick = doAdd;
   $("btnPass").onclick = doPass;
   $("btnLogout").onclick = doLogout;
-  $("btnBack1").onclick = function(){ location.href = "/"; };
-  $("btnBack3").onclick = function(){ location.href = "/"; };
+  $("btnBack1").onclick = function(){ cerrarSesion("/"); };
+  $("btnBack3").onclick = function(){ cerrarSesion("/"); };
   $("btnBack2").onclick = function(){ show("adm-login"); };
 }
 
@@ -226,8 +226,16 @@ function doLogin(){
 }
 function doVerify(){
   $("co-err").textContent = "";
+  /* El código va SOLO con dígitos: con espacios u otros caracteres
+     Twilio lo rechazaba (su error 60200). Si quedó muy corto, se
+     avisa aquí mismo y ni se manda. */
+  var codigo = $("co-codigo").value.replace(/\D/g, "");
+  if(codigo.length < 4){
+    $("co-err").textContent = "Escribe el código completo que te llegó por SMS (solo números).";
+    return;
+  }
   api("POST", "/api/admin/verify", { pending: pendingCode,
-    codigo: $("co-codigo").value.replace(/\D/g, "") }).then(function(j){
+    codigo: codigo }).then(function(j){
     setToken(j.token); pendingCode = null; openPanel();
   }).catch(function(e){ $("co-err").textContent = e.message; });
 }
@@ -302,11 +310,24 @@ function doPass(){
     $("cp-ok").textContent = "Clave cambiada.";
   }).catch(function(e){ $("cp-err").textContent = e.message; });
 }
-function doLogout(){
-  api("POST", "/api/admin/logout", null, true).catch(function(){}).then(function(){
-    setToken(null); location.reload();
+/* Salir de la administración MATA la sesión (orden del dueño,
+   2026-12-26): TODAS las salidas del panel pasan por aquí —
+   «Salir del panel» y «Volver a la app» —. Se avisa al servidor
+   para que borre la sesión (ese token ya no sirve aunque alguien
+   lo conserve) y se borra el token guardado en este aparato.
+   Volver a entrar pide la clave y un código nuevo. La llamada a
+   la API se lanza ANTES de borrar el token local, porque api()
+   arma la cabecera con el token vigente en ese momento. */
+function cerrarSesion(destino){
+  var llamada = adminToken
+    ? api("POST", "/api/admin/logout", null, true).catch(function(){})
+    : Promise.resolve();
+  setToken(null);
+  llamada.then(function(){
+    if(destino) location.href = destino; else location.reload();
   });
 }
+function doLogout(){ cerrarSesion(null); }
 </script>
 </body>
 </html>
