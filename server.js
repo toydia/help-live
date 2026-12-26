@@ -249,7 +249,11 @@ async function prepareCharge(r) {
      recibe POST JSON { to, text, message }.
    Modo de pruebas: HELP_SMS_TEST_MODE=1 no manda SMS y devuelve el
    código en la respuesta del login (campo codigoPrueba) SOLO en ese
-   modo. ADMIN_CODE_TTL_MS acorta la vigencia del código (pruebas). */
+   modo. ADMIN_CODE_TTL_MS acorta la vigencia del código (pruebas).
+   El teléfono se guarda normalizado a E.164 (normalizePhoneE164) y
+   se vuelve a normalizar al enviar; si Twilio rechaza el envío, su
+   código y mensaje quedan en los logs del servidor (con el número
+   enmascarado y sin el código SMS). */
 const SMS_TEST_MODE = process.env.HELP_SMS_TEST_MODE === "1";
 const ADMIN_CODE_TTL = Number(process.env.ADMIN_CODE_TTL_MS) || 10 * 60 * 1000;
 const ADMIN_SES_MS = 12 * 60 * 60 * 1000;
@@ -294,6 +298,29 @@ function decryptPhone(stored) {
 function adminRow() {
   return db.prepare("SELECT passHash,phone FROM admin WHERE id=1").get() || null;
 }
+/* Normaliza un teléfono a formato internacional E.164 (el que exige
+   Twilio). Se aplica al registrar el teléfono del dueño Y al mandar
+   el SMS, así un número guardado antes del arreglo (solo dígitos, sin
+   +52) se corrige solo al enviar, sin volver a registrarlo.
+   Reglas: quita espacios/guiones y todo lo que no sea dígito; si son
+   10 dígitos (México sin lada internacional) antepone +52; si son 12
+   y empieza con 52, solo antepone +; si son 13 y empieza con 521
+   (formato viejo de celular en México) quita ese «1»; si ya traía +,
+   se respeta. */
+function normalizePhoneE164(raw) {
+  const s = String(raw || "").trim();
+  const d = s.replace(/\D/g, "");
+  if (!d) return "";
+  if (d.length === 10) return "+52" + d;
+  if (d.length === 12 && d.startsWith("52")) return "+" + d;
+  if (d.length === 13 && d.startsWith("521")) return "+52" + d.slice(3);
+  return "+" + d;
+}
+/* El teléfono enmascarado para los registros: solo los últimos 2
+   dígitos. NUNCA se registra el número completo ni el código SMS. */
+function maskPhone(intl) {
+  return "***" + String(intl || "").slice(-2);
+}
 function adminAuth(req) {
   const h = req.headers.authorization || "";
   const t = h.startsWith("Bearer ") ? h.slice(7) : "";
@@ -309,7 +336,9 @@ function adminAuth(req) {
 async function sendSmsCode(phone, code) {
   const msg = "Help: tu código de administrador es " + code +
     ". Vence en 10 minutos.";
-  const intl = phone.length === 10 ? "+52" + phone : "+" + phone;
+  /* Se normaliza AQUÍ también: un teléfono guardado sin normalizar
+     (solo dígitos) se manda ya en E.164 sin tocar la base. */
+  const intl = normalizePhoneE164(phone);
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN &&
       process.env.TWILIO_FROM) {
     const sid = process.env.TWILIO_ACCOUNT_SID;
@@ -322,7 +351,26 @@ async function sendSmsCode(phone, code) {
             sid + ":" + process.env.TWILIO_AUTH_TOKEN).toString("base64"),
           "Content-Type": "application/x-www-form-urlencoded" },
         body: form.toString() });
-    if (!r.ok) throw new Error("Twilio no mandó el SMS.");
+    if (!r.ok) {
+      /* El error de Twilio trae código y mensaje (21211 número
+         inválido, 21608 número no verificado en cuenta de prueba,
+         21408 país sin permiso, 20003 credenciales...). Se registra
+         en los logs del servidor SIN el número completo (Twilio a
+         veces lo repite en su mensaje: se enmascara) y SIN el código
+         de 6 dígitos (el cuerpo del SMS nunca se registra). */
+      let detail = "";
+      try {
+        const j = await r.json();
+        if (j && (j.code || j.message)) {
+          const limpio = String(j.message || "").split(intl)
+            .join(maskPhone(intl));
+          detail = " [Twilio " + (j.code ?? "?") + ": " + limpio + "]";
+        }
+      } catch (e) { /* la respuesta no trajo detalle legible */ }
+      console.error("[admin-sms] Twilio rechazó el envío a " +
+        maskPhone(intl) + " (HTTP " + r.status + ")" + detail);
+      throw new Error("Twilio no mandó el SMS." + detail);
+    }
     return true;
   }
   if (process.env.SMS_PROVIDER_URL) {
@@ -332,7 +380,11 @@ async function sendSmsCode(phone, code) {
         ...(process.env.SMS_PROVIDER_TOKEN
           ? { "Authorization": "Bearer " + process.env.SMS_PROVIDER_TOKEN } : {}) },
       body: JSON.stringify({ to: intl, text: msg, message: msg }) });
-    if (!r.ok) throw new Error("El proveedor de SMS no mandó el código.");
+    if (!r.ok) {
+      console.error("[admin-sms] El proveedor de SMS rechazó el envío a " +
+        maskPhone(intl) + " (HTTP " + r.status + ")");
+      throw new Error("El proveedor de SMS no mandó el código.");
+    }
     return true;
   }
   return false;
@@ -408,8 +460,11 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 400, "La clave debe tener al menos 6 letras o números.");
       if (clave !== (b.clave2 || ""))
         return fail(res, 400, "La clave y su confirmación no son iguales.");
-      const phone = normPhone(b.telefono);
-      if (phone.length < 8) return fail(res, 400, "Escribe tu número de teléfono.");
+      /* El teléfono del dueño se guarda YA normalizado a E.164
+         (+52...), que es el formato que Twilio exige al enviar. */
+      const phone = normalizePhoneE164(b.telefono);
+      if (!/^\+\d{10,15}$/.test(phone))
+        return fail(res, 400, "Escribe tu número de teléfono.");
       db.prepare("INSERT INTO admin(id,passHash,phone,ts) VALUES(1,?,?,?)")
         .run(hashPass(clave), encryptPhone(phone), Date.now());
       const token = newToken();
@@ -438,7 +493,13 @@ const server = http.createServer(async (req, res) => {
       if (!SMS_TEST_MODE) {
         let sent = false;
         try { sent = await sendSmsCode(decryptPhone(adm.phone), code); }
-        catch (e) { return fail(res, 502, "No se pudo mandar el código por SMS. Intenta de nuevo."); }
+        catch (e) {
+          /* El detalle (ya enmascarado en sendSmsCode) queda en los
+             logs; al cliente solo va el mensaje genérico de siempre. */
+          console.error("[admin-login] No se pudo mandar el SMS: " +
+            (e && e.message ? e.message : e));
+          return fail(res, 502, "No se pudo mandar el código por SMS. Intenta de nuevo.");
+        }
         if (!sent) return fail(res, 503, "Falta configurar el envío de SMS en el servidor.");
       }
       db.prepare("DELETE FROM admin_codes").run();
