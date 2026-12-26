@@ -77,7 +77,10 @@
     <h1>Crea tu clave de administrador</h1>
     <p class="sub">Es una sola vez. Con esta clave y un código que llegará
       por mensaje de texto a tu teléfono podrás entrar a cambiar precios
-      y prender o apagar servicios.</p>
+      y prender o apagar servicios. Antes de crearla, responde tu
+      pregunta secreta: solo tú sabes la respuesta.</p>
+    <label class="f" for="su-respuesta">Pregunta secreta: ¿Cuál fue tu mascota favorita?</label>
+    <input class="in" id="su-respuesta" type="text" autocomplete="off" placeholder="Tu respuesta">
     <label class="f" for="su-clave">Tu clave</label>
     <div class="pw-wrap"><input class="in" id="su-clave" type="password" autocomplete="new-password" placeholder="Mínimo 6 letras o números"><button type="button" class="pw-eye" data-pw="su-clave" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <label class="f" for="su-clave2">Escribe tu clave otra vez</label>
@@ -88,19 +91,29 @@
     <button type="button" class="btn-amber" id="btnSetup">Crear mi clave</button>
   </section>
 
-  <!-- ===== paso 1: la clave ===== -->
+  <!-- ===== entrada: paso 1 la pregunta secreta, paso 2 la clave ===== -->
   <section id="adm-login" class="hidden">
     <h1>Administrador</h1>
-    <p class="sub">Escribe tu clave. Después te mandamos un código por
-      mensaje de texto a tu teléfono.</p>
-    <label class="f" for="li-clave">Tu clave</label>
-    <div class="pw-wrap"><input class="in" id="li-clave" type="password" autocomplete="current-password" placeholder="Tu clave de administrador"><button type="button" class="pw-eye" data-pw="li-clave" aria-label="Ver clave" aria-pressed="false">👁</button></div>
+    <div id="li-paso-pregunta">
+      <p class="sub">Primero responde tu pregunta secreta. Después va tu
+        clave y te mandamos un código por mensaje de texto a tu
+        teléfono.</p>
+      <label class="f" for="li-respuesta">Pregunta secreta: ¿Cuál es tu mascota favorita?</label>
+      <input class="in" id="li-respuesta" type="text" autocomplete="off" placeholder="Tu respuesta">
+      <button type="button" class="btn-amber" id="btnResp">Continuar</button>
+    </div>
+    <div id="li-paso-clave" class="hidden">
+      <p class="sub">Ahora escribe tu clave. Después te mandamos un código
+        por mensaje de texto a tu teléfono.</p>
+      <label class="f" for="li-clave">Tu clave</label>
+      <div class="pw-wrap"><input class="in" id="li-clave" type="password" autocomplete="current-password" placeholder="Tu clave de administrador"><button type="button" class="pw-eye" data-pw="li-clave" aria-label="Ver clave" aria-pressed="false">👁</button></div>
+      <button type="button" class="btn-amber" id="btnLogin">Entrar</button>
+    </div>
     <p class="err" id="li-err"></p>
-    <button type="button" class="btn-amber" id="btnLogin">Entrar</button>
     <button type="button" class="btn-ghost" id="btnBack1">← Volver a la app</button>
   </section>
 
-  <!-- ===== paso 2: el código del SMS ===== -->
+  <!-- ===== paso 3: el código del SMS ===== -->
   <section id="adm-code" class="hidden">
     <h1>Escribe el código</h1>
     <p class="sub">Te mandamos un código de 6 números por mensaje de texto.
@@ -168,7 +181,17 @@ function api(method, path, body, useToken){
   });
 }
 function show(id){ ["adm-setup","adm-login","adm-code","adm-panel"].forEach(function(x){
-  $(x).classList.toggle("hidden", x !== id); }); window.scrollTo(0,0); }
+  $(x).classList.toggle("hidden", x !== id); });
+  if(id === "adm-login") resetLogin();
+  window.scrollTo(0,0); }
+/* La entrada SIEMPRE empieza por la pregunta secreta: al mostrar la
+   pantalla de entrada se vuelve a ese paso (la clave queda oculta
+   hasta «Continuar»). La validación de verdad es del servidor: la
+   respuesta y la clave viajan juntas en un solo envío al entrar. */
+function resetLogin(){
+  $("li-paso-pregunta").classList.remove("hidden");
+  $("li-paso-clave").classList.add("hidden");
+}
 function setToken(t){ adminToken = t;
   try{ if(t) localStorage.setItem(TOK_KEY, t); else localStorage.removeItem(TOK_KEY); }catch(e){} }
 
@@ -194,6 +217,7 @@ function wire(){
     inp.focus();
   };
   $("btnSetup").onclick = doSetup;
+  $("btnResp").onclick = doRespuesta;
   $("btnLogin").onclick = doLogin;
   $("btnVerify").onclick = doVerify;
   $("btnAdd").onclick = doAdd;
@@ -207,22 +231,41 @@ function wire(){
 /* ---------- primer uso ---------- */
 function doSetup(){
   $("su-err").textContent = "";
-  api("POST", "/api/admin/setup", { clave: $("su-clave").value,
+  api("POST", "/api/admin/setup", { respuesta: $("su-respuesta").value,
+    clave: $("su-clave").value,
     clave2: $("su-clave2").value, telefono: $("su-tel").value }).then(function(j){
     setToken(j.token); openPanel();
   }).catch(function(e){ $("su-err").textContent = e.message; });
 }
 
-/* ---------- entrada en dos pasos ---------- */
+/* ---------- entrada: pregunta secreta, clave y código ----------
+   Visualmente son dos pasos (primero la pregunta; al «Continuar»
+   aparece la clave), pero el envío es UNO solo: respuesta y clave
+   viajan juntas y el servidor las valida en orden — si la respuesta
+   está mal, ni manda el código y la pantalla vuelve a la pregunta. */
+function doRespuesta(){
+  $("li-err").textContent = "";
+  if(!$("li-respuesta").value.replace(/\s+/g, "")){
+    $("li-err").textContent = "Escribe la respuesta a tu pregunta secreta.";
+    return;
+  }
+  $("li-paso-pregunta").classList.add("hidden");
+  $("li-paso-clave").classList.remove("hidden");
+  $("li-clave").focus();
+}
 function doLogin(){
   $("li-err").textContent = "";
-  api("POST", "/api/admin/login", { clave: $("li-clave").value }).then(function(j){
+  api("POST", "/api/admin/login", { respuesta: $("li-respuesta").value,
+    clave: $("li-clave").value }).then(function(j){
     pendingCode = j.pending;
     $("codeTest").innerHTML = j.codigoPrueba
       ? '<div class="testnote"><b>Modo de prueba:</b> tu código es <b>' + esc(j.codigoPrueba) + '</b></div>' : "";
     $("co-codigo").value = ""; $("co-err").textContent = "";
     show("adm-code");
-  }).catch(function(e){ $("li-err").textContent = e.message; });
+  }).catch(function(e){
+    if(e.message === "Respuesta incorrecta.") resetLogin();
+    $("li-err").textContent = e.message;
+  });
 }
 function doVerify(){
   $("co-err").textContent = "";
