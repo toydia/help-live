@@ -241,8 +241,9 @@ async function prepareCharge(r) {
 }
 
 /* ================= ADMINISTRADOR (el dueño) =================
-   Entrada en dos pasos: (1) su clave y (2) un código de 6 dígitos que
-   llega por SMS a SU teléfono (el que registró al crear la clave).
+   Entrada en tres pasos: (1) la respuesta a su pregunta secreta,
+   (2) su clave y (3) un código de 6 dígitos que llega por SMS a SU
+   teléfono (el que registró al crear la clave).
    La clave se guarda hasheada (scrypt). El código, cuando se genera
    aquí (modo de prueba o proveedor genérico), se guarda hasheado,
    vence a los 10 minutos y sirve una sola vez; con Twilio Verify el
@@ -274,11 +275,31 @@ async function prepareCharge(r) {
    El teléfono se guarda normalizado a E.164 (normalizePhoneE164) y
    se vuelve a normalizar al enviar; si Twilio rechaza una llamada,
    su código y mensaje quedan en los logs del servidor (con el número
-   enmascarado y sin el código SMS). */
+   enmascarado y sin el código SMS).
+   CANDADO DE LA PREGUNTA SECRETA (orden del dueño, 2026-12-26):
+   la pregunta «¿Cuál fue tu mascota favorita?» guarda DOS momentos:
+   (a) crear la clave (setup) exige responderla bien antes de crear
+   nada, y (b) es el paso 1 de CADA entrada (login): primero la
+   respuesta, luego la clave y al final el código SMS. La respuesta
+   correcta NUNCA está escrita en el código: el servidor solo trae
+   su hash SHA-256 en la variable ADMIN_SECRET_HASH (de la respuesta
+   normalizada: minúsculas, sin espacios a los lados y sin acentos)
+   y compara el hash de lo que escriban, en tiempo constante. Sin
+   esa variable, setup y login quedan BLOQUEADOS (503). Respuesta
+   incorrecta → 403 sin crear nada y sin mandar SMS; los fallos
+   cuentan para el límite de intentos (tras 5, bloqueo temporal de
+   5 minutos: setupLock en el setup y el adminLock de siempre en el
+   login). */
 const SMS_TEST_MODE = process.env.HELP_SMS_TEST_MODE === "1";
 const ADMIN_CODE_TTL = Number(process.env.ADMIN_CODE_TTL_MS) || 10 * 60 * 1000;
 const ADMIN_SES_MS = 12 * 60 * 60 * 1000;
 const adminLock = { fails: 0, until: 0 };
+/* Hash SHA-256 (hex) de la respuesta a la pregunta secreta, ya
+   normalizada. Solo el hash: la respuesta en claro no vive en el
+   código ni en la base. Vacío = crear la clave está bloqueado. */
+const ADMIN_SECRET_HASH = (process.env.ADMIN_SECRET_HASH || "")
+  .trim().toLowerCase();
+const setupLock = { fails: 0, until: 0 };
 
 function hashPass(clave) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -290,6 +311,28 @@ function verifyPass(clave, stored) {
   const h = crypto.scryptSync(clave, parts[0], 64);
   const orig = Buffer.from(parts[1], "hex");
   return orig.length === h.length && crypto.timingSafeEqual(orig, h);
+}
+/* La respuesta a la pregunta secreta se normaliza igual aquí que al
+   calcular ADMIN_SECRET_HASH: minúsculas, sin espacios a los lados
+   y sin acentos (la NFD separa la letra de su acento y se quitan
+   las marcas combinantes). Así « Fíruláis », «FIRULAIS» y «firulais»
+   son la misma respuesta. */
+function normalizeSecretAnswer(raw) {
+  return String(raw == null ? "" : raw)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+/* Compara el hash de lo escrito contra ADMIN_SECRET_HASH en tiempo
+   constante. Si la variable trae algo que no sea un SHA-256 hex
+   válido, los largos no coinciden y nadie pasa. */
+function secretAnswerOk(raw) {
+  const h = crypto.createHash("sha256")
+    .update(normalizeSecretAnswer(raw), "utf8").digest();
+  const esperado = Buffer.from(ADMIN_SECRET_HASH, "hex");
+  return esperado.length === h.length &&
+    crypto.timingSafeEqual(esperado, h);
 }
 function encryptPhone(phone) {
   const keyEnv = process.env.ADMIN_DATA_KEY || "";
@@ -524,13 +567,30 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { services: rows.map(svcOut) });
     }
 
-    /* ---------- administrador: estado y entrada en dos pasos ---------- */
+    /* ---------- administrador: estado y entrada en tres pasos ---------- */
     if (p === "/api/admin/status" && req.method === "GET") {
       return send(res, 200, { configurado: !!adminRow() });
     }
     if (p === "/api/admin/setup" && req.method === "POST") {
-      if (adminRow()) return fail(res, 409, "La clave de administrador ya existe.");
+      if (adminRow()) return fail(res, 409, "Ya hay un administrador.");
+      /* Candado de la pregunta secreta: sin ADMIN_SECRET_HASH en el
+         servidor, crear la clave está BLOQUEADO para todos. */
+      if (!ADMIN_SECRET_HASH) {
+        console.error("[admin-setup] ADMIN_SECRET_HASH no está puesta " +
+          "en el servidor: crear la clave de administrador está bloqueado.");
+        return fail(res, 503, "Falta configurar la pregunta secreta en el servidor.");
+      }
+      if (Date.now() < setupLock.until)
+        return fail(res, 429, "Demasiados intentos. Espera unos minutos e intenta de nuevo.");
       const b = await readBody(req);
+      if (!secretAnswerOk(b.respuesta)) {
+        setupLock.fails++;
+        if (setupLock.fails >= 5) {
+          setupLock.until = Date.now() + 5 * 60 * 1000; setupLock.fails = 0;
+        }
+        return fail(res, 403, "Respuesta incorrecta.");
+      }
+      setupLock.fails = 0;
       const clave = b.clave || "";
       if (clave.length < 6)
         return fail(res, 400, "La clave debe tener al menos 6 letras o números.");
@@ -551,9 +611,26 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/admin/login" && req.method === "POST") {
       const adm = adminRow();
       if (!adm) return fail(res, 404, "Primero crea tu clave de administrador.");
+      /* La pregunta secreta es el paso 1 de CADA entrada (orden del
+         dueño, 2026-12-26): sin ADMIN_SECRET_HASH el login queda
+         bloqueado, igual que el setup, y una respuesta mala se
+         rechaza SIN mandar el SMS y cuenta para el mismo límite
+         de intentos que la clave. */
+      if (!ADMIN_SECRET_HASH) {
+        console.error("[admin-login] ADMIN_SECRET_HASH no está puesta " +
+          "en el servidor: la entrada de administrador está bloqueada.");
+        return fail(res, 503, "Falta configurar la pregunta secreta en el servidor.");
+      }
       if (Date.now() < adminLock.until)
         return fail(res, 429, "Demasiados intentos. Espera unos minutos e intenta de nuevo.");
       const b = await readBody(req);
+      if (!secretAnswerOk(b.respuesta)) {
+        adminLock.fails++;
+        if (adminLock.fails >= 5) {
+          adminLock.until = Date.now() + 5 * 60 * 1000; adminLock.fails = 0;
+        }
+        return fail(res, 403, "Respuesta incorrecta.");
+      }
       if (!verifyPass(b.clave || "", adm.passHash)) {
         adminLock.fails++;
         if (adminLock.fails >= 5) {
