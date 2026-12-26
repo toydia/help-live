@@ -428,12 +428,16 @@ async function sendCodeViaVerify(intl) {
 }
 
 /* Pregunta a Twilio Verify si el código es el bueno: SOLO
-   status=approved cuenta como éxito. */
+   status=approved cuenta como éxito. El código viaja SOLO con
+   dígitos: si llega con espacios u otros caracteres, Twilio lo
+   rechaza con su error 60200 «Invalid parameter: Code» (visto en
+   los logs reales de Render el 2026-12-26), así que se limpia
+   aquí también, además de en el endpoint que llama. */
 async function checkCodeViaVerify(intl, code) {
   const vsid = await verifyServiceSid(intl);
   const j = await twilioVerifyApi(
     "/v2/Services/" + vsid + "/VerificationCheck",
-    { To: intl, Code: String(code || "") }, intl);
+    { To: intl, Code: String(code || "").replace(/\D/g, "") }, intl);
   return j.status === "approved";
 }
 
@@ -621,7 +625,17 @@ const server = http.createServer(async (req, res) => {
       if (row.via === "verify") {
         const adm = adminRow();
         const intl = normalizePhoneE164(decryptPhone(adm.phone));
-        try { bueno = await checkCodeViaVerify(intl, b.codigo); }
+        /* El código se deja SOLO con dígitos antes de preguntarle
+           a Twilio: con espacios u otros caracteres, Verify lo
+           rechazaba con su error 60200 «Invalid parameter: Code»
+           (visto en los logs reales). Con menos de 4 dígitos ni
+           se le pregunta a Twilio: error claro al cliente y el
+           intento NO se gasta (sigue pudiendo escribirlo bien). */
+        const codeDigits = String(b.codigo || "").replace(/\D/g, "");
+        if (codeDigits.length < 4)
+          return fail(res, 400,
+            "Escribe el código completo que te llegó por SMS (solo números).");
+        try { bueno = await checkCodeViaVerify(intl, codeDigits); }
         catch (e) {
           console.error("[admin-verify] Twilio Verify no contestó: " +
             (e && e.message ? e.message : e));
@@ -701,6 +715,12 @@ const server = http.createServer(async (req, res) => {
         db.prepare("UPDATE admin SET passHash=? WHERE id=1").run(hashPass(nueva));
         return send(res, 200, { ok: true });
       }
+      /* Salir de la administración MATA la sesión (orden del dueño,
+         2026-12-26, tema delicado): la fila se borra de la base, así
+         el token no vuelve a servir aunque alguien lo conserve. La
+         sesión solo vive (hasta 12 h) MIENTRAS no salga del panel;
+         el panel llama a este endpoint en TODAS sus salidas
+         («Salir del panel» y «Volver a la app»). */
       if (p === "/api/admin/logout" && req.method === "POST") {
         db.prepare("DELETE FROM admin_sessions WHERE token=?").run(aTok);
         return send(res, 200, { ok: true });
