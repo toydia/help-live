@@ -47,10 +47,15 @@ CREATE TABLE IF NOT EXISTS admin(
 CREATE TABLE IF NOT EXISTS admin_codes(
   pending TEXT PRIMARY KEY, codeHash TEXT NOT NULL, exp INTEGER NOT NULL,
   used INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
-  ts INTEGER NOT NULL);
+  ts INTEGER NOT NULL, via TEXT NOT NULL DEFAULT 'local');
 CREATE TABLE IF NOT EXISTS admin_sessions(
   token TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(
+  k TEXT PRIMARY KEY, v TEXT);
 `);
+/* Bases ya creadas sin la columna «via» en admin_codes: se agrega. */
+try { db.exec("ALTER TABLE admin_codes ADD COLUMN via TEXT NOT NULL DEFAULT 'local'"); }
+catch (e) { /* ya existe */ }
 /* Servicios dinámicos (panel de Administrador): la base manda. Si la
    tabla está vacía se siembra con los 7 servicios de siempre, con SOLO
    paso de corriente prendido («Pronto en tu ciudad», orden del dueño). */
@@ -238,21 +243,37 @@ async function prepareCharge(r) {
 /* ================= ADMINISTRADOR (el dueño) =================
    Entrada en dos pasos: (1) su clave y (2) un código de 6 dígitos que
    llega por SMS a SU teléfono (el que registró al crear la clave).
-   La clave se guarda hasheada (scrypt); el código se guarda hasheado,
-   vence a los 10 minutos y sirve una sola vez. El teléfono del dueño
-   NUNCA se devuelve en ninguna respuesta de la API: se cifra con
-   ADMIN_DATA_KEY si esa variable existe y, si no, queda solo en la
-   base (hace falta en claro únicamente para mandar el SMS).
-   Envío de SMS por variables de entorno, sin dependencias (fetch):
-   - Twilio: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM.
+   La clave se guarda hasheada (scrypt). El código, cuando se genera
+   aquí (modo de prueba o proveedor genérico), se guarda hasheado,
+   vence a los 10 minutos y sirve una sola vez; con Twilio Verify el
+   código lo genera, manda y verifica Twilio y aquí NO se genera ni
+   se guarda ninguno: la fila de admin_codes solo marca el intento
+   (via='verify') y sigue contando vencimiento e intentos.
+   El teléfono del dueño NUNCA se devuelve en ninguna respuesta de la
+   API: se cifra con ADMIN_DATA_KEY si esa variable existe y, si no,
+   queda solo en la base (hace falta en claro únicamente para mandar
+   el SMS).
+   Envío del código por variables de entorno, sin dependencias (fetch):
+   - Twilio Verify (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN): Twilio
+     manda el código con SU plantilla, que sí funciona en cuentas de
+     prueba (la API normal de mensajes está bloqueada ahí: error
+     572006 «Invalid template name»). El servicio de Verify se crea
+     UNA vez y su SID queda guardado en la tabla settings para
+     reutilizarlo, salvo que el entorno traiga
+     TWILIO_VERIFY_SERVICE_SID (ese manda). TWILIO_VERIFY_BASE_URL
+     permite apuntar a otro host (default https://verify.twilio.com;
+     las pruebas lo apuntan a un servidor falso local).
    - Genérico: SMS_PROVIDER_URL (+ SMS_PROVIDER_TOKEN opcional):
-     recibe POST JSON { to, text, message }.
+     recibe POST JSON { to, text, message }; el código se genera
+     aquí y la verificación es local, como antes.
+   Sin credenciales de Twilio ni proveedor genérico, el login
+   responde 503 «Falta configurar el envío de SMS en el servidor.»
    Modo de pruebas: HELP_SMS_TEST_MODE=1 no manda SMS y devuelve el
    código en la respuesta del login (campo codigoPrueba) SOLO en ese
    modo. ADMIN_CODE_TTL_MS acorta la vigencia del código (pruebas).
    El teléfono se guarda normalizado a E.164 (normalizePhoneE164) y
-   se vuelve a normalizar al enviar; si Twilio rechaza el envío, su
-   código y mensaje quedan en los logs del servidor (con el número
+   se vuelve a normalizar al enviar; si Twilio rechaza una llamada,
+   su código y mensaje quedan en los logs del servidor (con el número
    enmascarado y sin el código SMS). */
 const SMS_TEST_MODE = process.env.HELP_SMS_TEST_MODE === "1";
 const ADMIN_CODE_TTL = Number(process.env.ADMIN_CODE_TTL_MS) || 10 * 60 * 1000;
@@ -333,46 +354,97 @@ function adminAuth(req) {
   }
   return t;
 }
+/* ============ código del administrador: envío y verificación ============
+   Tres caminos detrás de la misma interfaz (sendAdminCode /
+   checkAdminCode los elige el login y el verify según el entorno):
+   1) Twilio Verify — el código lo genera, manda y verifica Twilio.
+   2) Proveedor genérico — el código se genera aquí y viaja en el
+      texto del SMS; la verificación es local contra el hash guardado.
+   3) Modo de prueba (HELP_SMS_TEST_MODE=1) — como el 2 pero sin
+      mandar nada: el código vuelve en la respuesta del login. */
+function twilioCreds() {
+  return !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN);
+}
+const TWILIO_VERIFY_BASE = (process.env.TWILIO_VERIFY_BASE_URL ||
+  "https://verify.twilio.com").replace(/\/+$/, "");
+
+/* Detalle de un error de Twilio para los logs: código + mensaje, con
+   el número completo enmascarado si Twilio lo repite en su mensaje.
+   El código SMS nunca forma parte de estos textos. */
+function detalleTwilio(j, intl) {
+  if (!j || !(j.code || j.message)) return "";
+  let msg = String(j.message || "");
+  if (intl) msg = msg.split(intl).join(maskPhone(intl));
+  return " [Twilio " + (j.code ?? "?") + ": " + msg + "]";
+}
+
+/* Llamada POST a la API de Twilio Verify (form, auth básica
+   SID:TOKEN). Si Twilio rechaza, su error queda en los logs. */
+async function twilioVerifyApi(ruta, campos, intl) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const r = await fetch(TWILIO_VERIFY_BASE + ruta, {
+    method: "POST",
+    headers: { "Authorization": "Basic " + Buffer.from(
+        sid + ":" + process.env.TWILIO_AUTH_TOKEN).toString("base64"),
+      "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(campos).toString() });
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* sin cuerpo legible */ }
+  if (!r.ok) {
+    console.error("[admin-sms] Twilio Verify rechazó " + ruta + " a " +
+      maskPhone(intl) + " (HTTP " + r.status + ")" + detalleTwilio(j, intl));
+    throw new Error("Twilio Verify no aceptó la llamada." +
+      detalleTwilio(j, intl));
+  }
+  return j;
+}
+
+/* El Service SID de Verify (VA...): si el entorno trae
+   TWILIO_VERIFY_SERVICE_SID se usa ese; si no, se busca el guardado
+   en la tabla settings y, solo la primera vez, se crea el servicio
+   («Help Administrador») y se guarda su SID para reutilizarlo. */
+async function verifyServiceSid(intl) {
+  if (process.env.TWILIO_VERIFY_SERVICE_SID)
+    return process.env.TWILIO_VERIFY_SERVICE_SID;
+  const row = db.prepare("SELECT v FROM settings WHERE k=?")
+    .get("twilio_verify_service_sid");
+  if (row && row.v) return row.v;
+  const j = await twilioVerifyApi("/v2/Services",
+    { FriendlyName: "Help Administrador" }, intl);
+  if (!j.sid)
+    throw new Error("Twilio Verify no devolvió el SID del servicio.");
+  db.prepare("INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)")
+    .run("twilio_verify_service_sid", j.sid);
+  return j.sid;
+}
+
+/* Manda el código con Twilio Verify: Twilio lo genera y lo guarda;
+   aquí no se genera ni se guarda código alguno. */
+async function sendCodeViaVerify(intl) {
+  const vsid = await verifyServiceSid(intl);
+  await twilioVerifyApi("/v2/Services/" + vsid + "/Verifications",
+    { To: intl, Channel: "sms" }, intl);
+  return true;
+}
+
+/* Pregunta a Twilio Verify si el código es el bueno: SOLO
+   status=approved cuenta como éxito. */
+async function checkCodeViaVerify(intl, code) {
+  const vsid = await verifyServiceSid(intl);
+  const j = await twilioVerifyApi(
+    "/v2/Services/" + vsid + "/VerificationCheck",
+    { To: intl, Code: String(code || "") }, intl);
+  return j.status === "approved";
+}
+
+/* Proveedor genérico: manda el código (generado aquí) en el texto
+   del SMS. Devuelve false si no hay proveedor configurado. */
 async function sendSmsCode(phone, code) {
   const msg = "Help: tu código de administrador es " + code +
     ". Vence en 10 minutos.";
   /* Se normaliza AQUÍ también: un teléfono guardado sin normalizar
      (solo dígitos) se manda ya en E.164 sin tocar la base. */
   const intl = normalizePhoneE164(phone);
-  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN &&
-      process.env.TWILIO_FROM) {
-    const sid = process.env.TWILIO_ACCOUNT_SID;
-    const form = new URLSearchParams({ To: intl,
-      From: process.env.TWILIO_FROM, Body: msg });
-    const r = await fetch(
-      "https://api.twilio.com/2010-04-01/Accounts/" + sid + "/Messages.json", {
-        method: "POST",
-        headers: { "Authorization": "Basic " + Buffer.from(
-            sid + ":" + process.env.TWILIO_AUTH_TOKEN).toString("base64"),
-          "Content-Type": "application/x-www-form-urlencoded" },
-        body: form.toString() });
-    if (!r.ok) {
-      /* El error de Twilio trae código y mensaje (21211 número
-         inválido, 21608 número no verificado en cuenta de prueba,
-         21408 país sin permiso, 20003 credenciales...). Se registra
-         en los logs del servidor SIN el número completo (Twilio a
-         veces lo repite en su mensaje: se enmascara) y SIN el código
-         de 6 dígitos (el cuerpo del SMS nunca se registra). */
-      let detail = "";
-      try {
-        const j = await r.json();
-        if (j && (j.code || j.message)) {
-          const limpio = String(j.message || "").split(intl)
-            .join(maskPhone(intl));
-          detail = " [Twilio " + (j.code ?? "?") + ": " + limpio + "]";
-        }
-      } catch (e) { /* la respuesta no trajo detalle legible */ }
-      console.error("[admin-sms] Twilio rechazó el envío a " +
-        maskPhone(intl) + " (HTTP " + r.status + ")" + detail);
-      throw new Error("Twilio no mandó el SMS." + detail);
-    }
-    return true;
-  }
   if (process.env.SMS_PROVIDER_URL) {
     const r = await fetch(process.env.SMS_PROVIDER_URL, {
       method: "POST",
@@ -487,27 +559,48 @@ const server = http.createServer(async (req, res) => {
       }
       adminLock.fails = 0;
       const pending = newToken();
-      const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-      const codeHash = crypto.createHash("sha256")
-        .update(pending + ":" + code).digest("hex");
-      if (!SMS_TEST_MODE) {
-        let sent = false;
-        try { sent = await sendSmsCode(decryptPhone(adm.phone), code); }
+      const intl = normalizePhoneE164(decryptPhone(adm.phone));
+      /* Tres caminos (ver la nota de sendCodeViaVerify/sendSmsCode):
+         modo de prueba y proveedor genérico generan el código aquí y
+         guardan su hash; con Twilio Verify el código lo genera y lo
+         verifica Twilio, así que NO se genera ni se guarda código:
+         la fila solo marca el intento con via='verify'. */
+      let via = "local", codeHash = "", codigoPrueba = null;
+      if (SMS_TEST_MODE) {
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+        codeHash = crypto.createHash("sha256")
+          .update(pending + ":" + code).digest("hex");
+        codigoPrueba = code;
+      } else if (twilioCreds()) {
+        try { await sendCodeViaVerify(intl); via = "verify"; }
         catch (e) {
-          /* El detalle (ya enmascarado en sendSmsCode) queda en los
-             logs; al cliente solo va el mensaje genérico de siempre. */
+          /* El detalle (ya enmascarado) queda en los logs; al cliente
+             solo va el mensaje genérico de siempre. */
+          console.error("[admin-login] No se pudo mandar el SMS: " +
+            (e && e.message ? e.message : e));
+          return fail(res, 502, "No se pudo mandar el código por SMS. Intenta de nuevo.");
+        }
+      } else if (process.env.SMS_PROVIDER_URL) {
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+        codeHash = crypto.createHash("sha256")
+          .update(pending + ":" + code).digest("hex");
+        let sent = false;
+        try { sent = await sendSmsCode(intl, code); }
+        catch (e) {
           console.error("[admin-login] No se pudo mandar el SMS: " +
             (e && e.message ? e.message : e));
           return fail(res, 502, "No se pudo mandar el código por SMS. Intenta de nuevo.");
         }
         if (!sent) return fail(res, 503, "Falta configurar el envío de SMS en el servidor.");
+      } else {
+        return fail(res, 503, "Falta configurar el envío de SMS en el servidor.");
       }
       db.prepare("DELETE FROM admin_codes").run();
-      db.prepare(`INSERT INTO admin_codes(pending,codeHash,exp,used,attempts,ts)
-        VALUES(?,?,?,?,0,?)`)
-        .run(pending, codeHash, Date.now() + ADMIN_CODE_TTL, 0, Date.now());
+      db.prepare(`INSERT INTO admin_codes(pending,codeHash,exp,used,attempts,ts,via)
+        VALUES(?,?,?,?,0,?,?)`)
+        .run(pending, codeHash, Date.now() + ADMIN_CODE_TTL, 0, Date.now(), via);
       const out = { paso: "codigo", pending };
-      if (SMS_TEST_MODE) out.codigoPrueba = code;
+      if (SMS_TEST_MODE) out.codigoPrueba = codigoPrueba;
       return send(res, 200, out);
     }
     if (p === "/api/admin/verify" && req.method === "POST") {
@@ -520,9 +613,26 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 401, "El código venció. Entra de nuevo para recibir otro.");
       if (row.attempts >= 5)
         return fail(res, 401, "Demasiados intentos con ese código. Entra de nuevo.");
-      const h = crypto.createHash("sha256")
-        .update(row.pending + ":" + (b.codigo || "")).digest("hex");
-      if (h !== row.codeHash) {
+      /* Con via='verify' el código lo comprueba Twilio Verify (solo
+         status=approved entra); en los demás caminos se compara el
+         hash local de siempre. El conteo de intentos y el vencimiento
+         de la fila aplican igual en ambos. */
+      let bueno = false;
+      if (row.via === "verify") {
+        const adm = adminRow();
+        const intl = normalizePhoneE164(decryptPhone(adm.phone));
+        try { bueno = await checkCodeViaVerify(intl, b.codigo); }
+        catch (e) {
+          console.error("[admin-verify] Twilio Verify no contestó: " +
+            (e && e.message ? e.message : e));
+          return fail(res, 502, "No se pudo verificar el código. Intenta de nuevo.");
+        }
+      } else {
+        const h = crypto.createHash("sha256")
+          .update(row.pending + ":" + (b.codigo || "")).digest("hex");
+        bueno = h === row.codeHash;
+      }
+      if (!bueno) {
         db.prepare("UPDATE admin_codes SET attempts=attempts+1 WHERE pending=?")
           .run(row.pending);
         return fail(res, 401, "Código incorrecto.");
