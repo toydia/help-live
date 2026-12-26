@@ -166,7 +166,7 @@
 <!-- ================= INICIO / CUENTAS ================= -->
 <section id="screen-auth" class="screen">
   <div class="pad">
-    <div class="brand">
+    <div class="brand" id="brandMain">
       <div class="logo"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
       <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
     </div>
@@ -208,7 +208,6 @@
       <button type="button" class="btn-amber" id="btnRegister">Crear mi cuenta</button>
       <p class="err" id="regErr"></p>
     </div>
-    <p style="text-align:center;margin-top:30px"><a href="/admin.html" style="color:#cfcfcf;font-size:13px;text-decoration:none">Administrador</a></p>
   </div>
 </section>
 
@@ -417,6 +416,17 @@ function setRole(r){ role = r;
   $("btnShowLogin").textContent = r==="user" ? "Iniciar sesión como usuario" : "Iniciar sesión como proveedor";
   $("loginErr").textContent = ""; $("regErr").textContent = ""; }
 function wire(){
+  /* Movimiento secreto del dueño (orden 2026-12-26): tocar el logo
+     de la pantalla principal 5 veces seguidas rápido (máximo ~2 s
+     entre toques) abre el panel de administrador. Sin enlace, sin
+     texto y sin ninguna pista visible en la app. */
+  var taps = 0, lastTap = 0;
+  $("brandMain").onclick = function(){
+    var now = Date.now();
+    taps = (now - lastTap <= 2000) ? taps + 1 : 1;
+    lastTap = now;
+    if(taps >= 5){ taps = 0; location.href = "/admin.html"; }
+  };
   $("tg-user").onclick = function(){ setRole("user"); };
   $("tg-prov").onclick = function(){ setRole("prov"); };
   $("btnShowLogin").onclick = function(){ $("loginBox").classList.toggle("hidden"); };
