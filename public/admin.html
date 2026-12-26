@@ -28,6 +28,11 @@
   input.in{ width:100%; padding:16px 14px; font-size:20px; border:0;
     border-radius:12px; background:var(--card); color:var(--ink); }
   input.code{ font-size:30px; text-align:center; letter-spacing:10px; font-weight:800; }
+  .pw-wrap{ position:relative; }
+  .pw-wrap input.in{ padding-right:66px; }
+  .pw-eye{ position:absolute; right:6px; top:50%; transform:translateY(-50%);
+    width:54px; height:54px; border:0; background:transparent; font-size:27px;
+    display:flex; align-items:center; justify-content:center; border-radius:12px; }
   .btn-amber{ width:100%; background:var(--amber); border:0; color:#111;
     border-radius:14px; padding:17px 10px; font-size:20px; font-weight:800; margin-top:18px; }
   .btn-black{ width:100%; background:#111; border:0; color:#fff;
@@ -74,9 +79,9 @@
       por mensaje de texto a tu teléfono podrás entrar a cambiar precios
       y prender o apagar servicios.</p>
     <label class="f" for="su-clave">Tu clave</label>
-    <input class="in" id="su-clave" type="password" autocomplete="new-password" placeholder="Mínimo 6 letras o números">
+    <div class="pw-wrap"><input class="in" id="su-clave" type="password" autocomplete="new-password" placeholder="Mínimo 6 letras o números"><button type="button" class="pw-eye" data-pw="su-clave" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <label class="f" for="su-clave2">Escribe tu clave otra vez</label>
-    <input class="in" id="su-clave2" type="password" autocomplete="new-password" placeholder="La misma clave">
+    <div class="pw-wrap"><input class="in" id="su-clave2" type="password" autocomplete="new-password" placeholder="La misma clave"><button type="button" class="pw-eye" data-pw="su-clave2" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <label class="f" for="su-tel">Tu número de teléfono (donde llegará el código)</label>
     <input class="in" id="su-tel" type="tel" inputmode="tel" autocomplete="off" placeholder="Ej. 33 1234 5678">
     <p class="err" id="su-err"></p>
@@ -89,7 +94,7 @@
     <p class="sub">Escribe tu clave. Después te mandamos un código por
       mensaje de texto a tu teléfono.</p>
     <label class="f" for="li-clave">Tu clave</label>
-    <input class="in" id="li-clave" type="password" autocomplete="current-password" placeholder="Tu clave de administrador">
+    <div class="pw-wrap"><input class="in" id="li-clave" type="password" autocomplete="current-password" placeholder="Tu clave de administrador"><button type="button" class="pw-eye" data-pw="li-clave" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <p class="err" id="li-err"></p>
     <button type="button" class="btn-amber" id="btnLogin">Entrar</button>
     <button type="button" class="btn-ghost" id="btnBack1">← Volver a la app</button>
@@ -126,11 +131,11 @@
 
     <h2 class="sec">Cambiar mi clave</h2>
     <label class="f" for="cp-actual">Mi clave de ahora</label>
-    <input class="in" id="cp-actual" type="password" autocomplete="current-password">
+    <div class="pw-wrap"><input class="in" id="cp-actual" type="password" autocomplete="current-password"><button type="button" class="pw-eye" data-pw="cp-actual" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <label class="f" for="cp-nueva">Clave nueva</label>
-    <input class="in" id="cp-nueva" type="password" autocomplete="new-password">
+    <div class="pw-wrap"><input class="in" id="cp-nueva" type="password" autocomplete="new-password"><button type="button" class="pw-eye" data-pw="cp-nueva" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <label class="f" for="cp-nueva2">Clave nueva otra vez</label>
-    <input class="in" id="cp-nueva2" type="password" autocomplete="new-password">
+    <div class="pw-wrap"><input class="in" id="cp-nueva2" type="password" autocomplete="new-password"><button type="button" class="pw-eye" data-pw="cp-nueva2" aria-label="Ver clave" aria-pressed="false">👁</button></div>
     <p class="err" id="cp-err"></p>
     <p class="ok" id="cp-ok"></p>
     <button type="button" class="btn-black" id="btnPass">Guardar mi clave nueva</button>
@@ -178,6 +183,16 @@ document.addEventListener("DOMContentLoaded", function(){
   }).catch(function(){ show("adm-login"); });
 });
 function wire(){
+  var eyes = document.querySelectorAll(".pw-eye");
+  for(var i=0;i<eyes.length;i++) eyes[i].onclick = function(){
+    var inp = $(this.getAttribute("data-pw"));
+    var ver = inp.type === "password";
+    inp.type = ver ? "text" : "password";
+    this.textContent = ver ? "🙈" : "👁";
+    this.setAttribute("aria-label", ver ? "Ocultar clave" : "Ver clave");
+    this.setAttribute("aria-pressed", ver ? "true" : "false");
+    inp.focus();
+  };
   $("btnSetup").onclick = doSetup;
   $("btnLogin").onclick = doLogin;
   $("btnVerify").onclick = doVerify;
