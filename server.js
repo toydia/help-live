@@ -37,7 +37,37 @@ CREATE TABLE IF NOT EXISTS payments(
   currency TEXT NOT NULL DEFAULT 'mxn', status TEXT NOT NULL,
   stripePaymentIntent TEXT, userPhone TEXT NOT NULL,
   provPhone TEXT, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS services(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin(
+  id INTEGER PRIMARY KEY CHECK(id=1), passHash TEXT NOT NULL,
+  phone TEXT NOT NULL, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_codes(
+  pending TEXT PRIMARY KEY, codeHash TEXT NOT NULL, exp INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
+  ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_sessions(
+  token TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 `);
+/* Servicios dinámicos (panel de Administrador): la base manda. Si la
+   tabla está vacía se siembra con los 7 servicios de siempre, con SOLO
+   paso de corriente prendido («Pronto en tu ciudad», orden del dueño). */
+if (!db.prepare("SELECT id FROM services LIMIT 1").get()) {
+  const seed = [
+    ["corriente", "Paso de corriente", 250, 1],
+    ["llanta", "Cambio de llanta", 500, 0],
+    ["compania", "Asistencia de compañía", 350, 0],
+    ["grua", "Grúa", 1000, 0],
+    ["gasolina", "Gasolina", 250, 0],
+    ["mecanica", "Mecánica básica", 450, 0],
+    ["apertura", "Apertura de puerta", 350, 0]
+  ];
+  const insSvc = db.prepare(
+    "INSERT INTO services(id,name,price,active,sort,ts) VALUES(?,?,?,?,?,?)");
+  seed.forEach((s, i) => insSvc.run(s[0], s[1], s[2], s[3], i, Date.now()));
+}
 /* Columnas de tarjetas (solo REFERENCIAS de Stripe: jamás números de
    tarjeta en esta base). ALTER envuelto por si la columna ya existe. */
 for (const sql of [
@@ -51,11 +81,16 @@ for (const sql of [
   "ALTER TABLE providers ADD COLUMN payoutReady INTEGER NOT NULL DEFAULT 0"
 ]) { try { db.exec(sql); } catch (e) { /* ya existe */ } }
 
-/* Los servicios y precios son los de la app (los mismos de la base). */
-const SERVICES = {
-  corriente: 250, llanta: 500, compania: 350, grua: 1000,
-  gasolina: 250, mecanica: 450, apertura: 350
-};
+/* Los servicios y precios viven en la tabla services (los cambia el
+   dueño desde su panel de Administrador). */
+function svcRow(id) {
+  return db.prepare("SELECT id,name,descr,price,active FROM services WHERE id=?")
+    .get(id) || null;
+}
+function svcOut(s) {
+  return { id: s.id, name: s.name, descr: s.descr || "",
+    price: s.price, active: !!s.active };
+}
 
 /* ================= TARJETAS / STRIPE =================
    El pago es SOLO con tarjeta (sin efectivo, por orden del usuario).
@@ -200,6 +235,109 @@ async function prepareCharge(r) {
     .run(id, r.id, r.price, "mxn", status, piId, r.userPhone, r.provPhone, Date.now());
 }
 
+/* ================= ADMINISTRADOR (el dueño) =================
+   Entrada en dos pasos: (1) su clave y (2) un código de 6 dígitos que
+   llega por SMS a SU teléfono (el que registró al crear la clave).
+   La clave se guarda hasheada (scrypt); el código se guarda hasheado,
+   vence a los 10 minutos y sirve una sola vez. El teléfono del dueño
+   NUNCA se devuelve en ninguna respuesta de la API: se cifra con
+   ADMIN_DATA_KEY si esa variable existe y, si no, queda solo en la
+   base (hace falta en claro únicamente para mandar el SMS).
+   Envío de SMS por variables de entorno, sin dependencias (fetch):
+   - Twilio: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM.
+   - Genérico: SMS_PROVIDER_URL (+ SMS_PROVIDER_TOKEN opcional):
+     recibe POST JSON { to, text, message }.
+   Modo de pruebas: HELP_SMS_TEST_MODE=1 no manda SMS y devuelve el
+   código en la respuesta del login (campo codigoPrueba) SOLO en ese
+   modo. ADMIN_CODE_TTL_MS acorta la vigencia del código (pruebas). */
+const SMS_TEST_MODE = process.env.HELP_SMS_TEST_MODE === "1";
+const ADMIN_CODE_TTL = Number(process.env.ADMIN_CODE_TTL_MS) || 10 * 60 * 1000;
+const ADMIN_SES_MS = 12 * 60 * 60 * 1000;
+const adminLock = { fails: 0, until: 0 };
+
+function hashPass(clave) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return salt + ":" + crypto.scryptSync(clave, salt, 64).toString("hex");
+}
+function verifyPass(clave, stored) {
+  const parts = (stored || "").split(":");
+  if (parts.length !== 2) return false;
+  const h = crypto.scryptSync(clave, parts[0], 64);
+  const orig = Buffer.from(parts[1], "hex");
+  return orig.length === h.length && crypto.timingSafeEqual(orig, h);
+}
+function encryptPhone(phone) {
+  const keyEnv = process.env.ADMIN_DATA_KEY || "";
+  if (!keyEnv) return "tel:" + phone;
+  const key = crypto.createHash("sha256").update(keyEnv).digest();
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const data = Buffer.concat([c.update(phone, "utf8"), c.final()]);
+  return "enc:" + iv.toString("base64") + ":" +
+    c.getAuthTag().toString("base64") + ":" + data.toString("base64");
+}
+function decryptPhone(stored) {
+  const s = stored || "";
+  if (s.startsWith("tel:")) return s.slice(4);
+  if (s.startsWith("enc:")) {
+    const seg = s.split(":");
+    const key = crypto.createHash("sha256")
+      .update(process.env.ADMIN_DATA_KEY || "").digest();
+    const d = crypto.createDecipheriv("aes-256-gcm", key,
+      Buffer.from(seg[1], "base64"));
+    d.setAuthTag(Buffer.from(seg[2], "base64"));
+    return Buffer.concat([d.update(Buffer.from(seg[3], "base64")),
+      d.final()]).toString("utf8");
+  }
+  return s;
+}
+function adminRow() {
+  return db.prepare("SELECT passHash,phone FROM admin WHERE id=1").get() || null;
+}
+function adminAuth(req) {
+  const h = req.headers.authorization || "";
+  const t = h.startsWith("Bearer ") ? h.slice(7) : "";
+  if (!t) return null;
+  const s = db.prepare("SELECT token,ts FROM admin_sessions WHERE token=?").get(t);
+  if (!s) return null;
+  if (Date.now() - s.ts > ADMIN_SES_MS) {
+    db.prepare("DELETE FROM admin_sessions WHERE token=?").run(t);
+    return null;
+  }
+  return t;
+}
+async function sendSmsCode(phone, code) {
+  const msg = "Help: tu código de administrador es " + code +
+    ". Vence en 10 minutos.";
+  const intl = phone.length === 10 ? "+52" + phone : "+" + phone;
+  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN &&
+      process.env.TWILIO_FROM) {
+    const sid = process.env.TWILIO_ACCOUNT_SID;
+    const form = new URLSearchParams({ To: intl,
+      From: process.env.TWILIO_FROM, Body: msg });
+    const r = await fetch(
+      "https://api.twilio.com/2010-04-01/Accounts/" + sid + "/Messages.json", {
+        method: "POST",
+        headers: { "Authorization": "Basic " + Buffer.from(
+            sid + ":" + process.env.TWILIO_AUTH_TOKEN).toString("base64"),
+          "Content-Type": "application/x-www-form-urlencoded" },
+        body: form.toString() });
+    if (!r.ok) throw new Error("Twilio no mandó el SMS.");
+    return true;
+  }
+  if (process.env.SMS_PROVIDER_URL) {
+    const r = await fetch(process.env.SMS_PROVIDER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json",
+        ...(process.env.SMS_PROVIDER_TOKEN
+          ? { "Authorization": "Bearer " + process.env.SMS_PROVIDER_TOKEN } : {}) },
+      body: JSON.stringify({ to: intl, text: msg, message: msg }) });
+    if (!r.ok) throw new Error("El proveedor de SMS no mandó el código.");
+    return true;
+  }
+  return false;
+}
+
 const MIME = { ".html": "text/html; charset=utf-8", ".webp": "image/webp",
   ".png": "image/png", ".webmanifest": "application/manifest+json",
   ".js": "text/javascript", ".css": "text/css" };
@@ -229,7 +367,7 @@ const server = http.createServer(async (req, res) => {
       if (name.length < 2) return fail(res, 400, "Escribe tu nombre.");
       if (phone.length < 8) return fail(res, 400, "Escribe un teléfono válido.");
       if (role === "prov") {
-        if (!SERVICES[b.service]) return fail(res, 400, "Elige un servicio válido.");
+        if (!svcRow(b.service)) return fail(res, 400, "Elige un servicio válido.");
         if (db.prepare("SELECT phone FROM providers WHERE phone=?").get(phone))
           return fail(res, 409, "Ese teléfono ya tiene cuenta. Inicia sesión.");
         db.prepare("INSERT INTO providers(phone,name,service,zone,ts) VALUES(?,?,?,?,?)")
@@ -249,6 +387,154 @@ const server = http.createServer(async (req, res) => {
       if (!phone || !accountOf(role, phone))
         return fail(res, 404, "No encontramos una cuenta con ese teléfono. Crea tu cuenta primero.");
       return startSession(res, role, phone);
+    }
+
+    /* ---------- servicios públicos (solo los prendidos) ---------- */
+    if (p === "/api/services" && req.method === "GET") {
+      const rows = db.prepare(
+        "SELECT * FROM services WHERE active=1 ORDER BY sort,id").all();
+      return send(res, 200, { services: rows.map(svcOut) });
+    }
+
+    /* ---------- administrador: estado y entrada en dos pasos ---------- */
+    if (p === "/api/admin/status" && req.method === "GET") {
+      return send(res, 200, { configurado: !!adminRow() });
+    }
+    if (p === "/api/admin/setup" && req.method === "POST") {
+      if (adminRow()) return fail(res, 409, "La clave de administrador ya existe.");
+      const b = await readBody(req);
+      const clave = b.clave || "";
+      if (clave.length < 6)
+        return fail(res, 400, "La clave debe tener al menos 6 letras o números.");
+      if (clave !== (b.clave2 || ""))
+        return fail(res, 400, "La clave y su confirmación no son iguales.");
+      const phone = normPhone(b.telefono);
+      if (phone.length < 8) return fail(res, 400, "Escribe tu número de teléfono.");
+      db.prepare("INSERT INTO admin(id,passHash,phone,ts) VALUES(1,?,?,?)")
+        .run(hashPass(clave), encryptPhone(phone), Date.now());
+      const token = newToken();
+      db.prepare("INSERT INTO admin_sessions(token,ts) VALUES(?,?)")
+        .run(token, Date.now());
+      return send(res, 200, { token });
+    }
+    if (p === "/api/admin/login" && req.method === "POST") {
+      const adm = adminRow();
+      if (!adm) return fail(res, 404, "Primero crea tu clave de administrador.");
+      if (Date.now() < adminLock.until)
+        return fail(res, 429, "Demasiados intentos. Espera unos minutos e intenta de nuevo.");
+      const b = await readBody(req);
+      if (!verifyPass(b.clave || "", adm.passHash)) {
+        adminLock.fails++;
+        if (adminLock.fails >= 5) {
+          adminLock.until = Date.now() + 5 * 60 * 1000; adminLock.fails = 0;
+        }
+        return fail(res, 401, "Clave incorrecta.");
+      }
+      adminLock.fails = 0;
+      const pending = newToken();
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+      const codeHash = crypto.createHash("sha256")
+        .update(pending + ":" + code).digest("hex");
+      if (!SMS_TEST_MODE) {
+        let sent = false;
+        try { sent = await sendSmsCode(decryptPhone(adm.phone), code); }
+        catch (e) { return fail(res, 502, "No se pudo mandar el código por SMS. Intenta de nuevo."); }
+        if (!sent) return fail(res, 503, "Falta configurar el envío de SMS en el servidor.");
+      }
+      db.prepare("DELETE FROM admin_codes").run();
+      db.prepare(`INSERT INTO admin_codes(pending,codeHash,exp,used,attempts,ts)
+        VALUES(?,?,?,?,0,?)`)
+        .run(pending, codeHash, Date.now() + ADMIN_CODE_TTL, 0, Date.now());
+      const out = { paso: "codigo", pending };
+      if (SMS_TEST_MODE) out.codigoPrueba = code;
+      return send(res, 200, out);
+    }
+    if (p === "/api/admin/verify" && req.method === "POST") {
+      const b = await readBody(req);
+      const row = db.prepare("SELECT * FROM admin_codes WHERE pending=?")
+        .get(b.pending || "");
+      if (!row || row.used)
+        return fail(res, 401, "Ese código ya no sirve. Entra de nuevo.");
+      if (Date.now() > row.exp)
+        return fail(res, 401, "El código venció. Entra de nuevo para recibir otro.");
+      if (row.attempts >= 5)
+        return fail(res, 401, "Demasiados intentos con ese código. Entra de nuevo.");
+      const h = crypto.createHash("sha256")
+        .update(row.pending + ":" + (b.codigo || "")).digest("hex");
+      if (h !== row.codeHash) {
+        db.prepare("UPDATE admin_codes SET attempts=attempts+1 WHERE pending=?")
+          .run(row.pending);
+        return fail(res, 401, "Código incorrecto.");
+      }
+      db.prepare("UPDATE admin_codes SET used=1 WHERE pending=?").run(row.pending);
+      const token = newToken();
+      db.prepare("INSERT INTO admin_sessions(token,ts) VALUES(?,?)")
+        .run(token, Date.now());
+      return send(res, 200, { token });
+    }
+
+    /* ---------- administrador: panel (exige su sesión) ---------- */
+    if (p.startsWith("/api/admin/")) {
+      const aTok = adminAuth(req);
+      if (!aTok) return fail(res, 401, "Entra como administrador primero.");
+      if (p === "/api/admin/services" && req.method === "GET") {
+        const rows = db.prepare("SELECT * FROM services ORDER BY sort,id").all();
+        return send(res, 200, { services: rows.map(svcOut) });
+      }
+      if (p === "/api/admin/services" && req.method === "POST") {
+        const b = await readBody(req);
+        const name = (b.nombre || "").trim();
+        const price = Math.round(Number(b.precio));
+        if (name.length < 3) return fail(res, 400, "Escribe el nombre del servicio.");
+        if (!price || price < 1) return fail(res, 400, "Escribe un precio válido.");
+        let id = name.toLowerCase().normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "servicio";
+        if (svcRow(id)) id = id + "-" + crypto.randomBytes(2).toString("hex");
+        const maxSort = db.prepare(
+          "SELECT COALESCE(MAX(sort),0) AS m FROM services").get().m;
+        db.prepare(`INSERT INTO services(id,name,price,active,sort,ts)
+          VALUES(?,?,?,?,?,?)`)
+          .run(id, name, price, 1, maxSort + 1, Date.now());
+        return send(res, 201, { service: svcOut(svcRow(id)) });
+      }
+      const mSvc = p.match(/^\/api\/admin\/services\/([\w-]+)$/);
+      if (mSvc && req.method === "PUT") {
+        const cur = svcRow(mSvc[1]);
+        if (!cur) return fail(res, 404, "Servicio no encontrado.");
+        const b = await readBody(req);
+        const name = b.nombre !== undefined ? String(b.nombre).trim() : cur.name;
+        const price = b.precio !== undefined ? Math.round(Number(b.precio)) : cur.price;
+        const active = b.activo !== undefined ? (b.activo ? 1 : 0) : cur.active;
+        if (name.length < 3) return fail(res, 400, "Escribe el nombre del servicio.");
+        if (!price || price < 1) return fail(res, 400, "Escribe un precio válido.");
+        db.prepare("UPDATE services SET name=?,price=?,active=? WHERE id=?")
+          .run(name, price, active, cur.id);
+        return send(res, 200, { service: svcOut(svcRow(cur.id)) });
+      }
+      if (mSvc && req.method === "DELETE") {
+        if (!svcRow(mSvc[1])) return fail(res, 404, "Servicio no encontrado.");
+        db.prepare("DELETE FROM services WHERE id=?").run(mSvc[1]);
+        return send(res, 200, { ok: true });
+      }
+      if (p === "/api/admin/clave" && req.method === "POST") {
+        const adm = adminRow();
+        const b = await readBody(req);
+        if (!verifyPass(b.actual || "", adm.passHash))
+          return fail(res, 401, "Tu clave actual no es correcta.");
+        const nueva = b.nueva || "";
+        if (nueva.length < 6)
+          return fail(res, 400, "La clave nueva debe tener al menos 6 letras o números.");
+        if (nueva !== (b.nueva2 || ""))
+          return fail(res, 400, "La clave nueva y su confirmación no son iguales.");
+        db.prepare("UPDATE admin SET passHash=? WHERE id=1").run(hashPass(nueva));
+        return send(res, 200, { ok: true });
+      }
+      if (p === "/api/admin/logout" && req.method === "POST") {
+        db.prepare("DELETE FROM admin_sessions WHERE token=?").run(aTok);
+        return send(res, 200, { ok: true });
+      }
+      return fail(res, 404, "Ruta no encontrada.");
     }
 
     const me = auth(req);
@@ -356,11 +642,13 @@ const server = http.createServer(async (req, res) => {
       if (!userCard(me.phone))
         return fail(res, 402, "Primero registra tu tarjeta en «Mi tarjeta»: el pago es solo con tarjeta.");
       const b = await readBody(req);
-      if (!SERVICES[b.svc]) return fail(res, 400, "Servicio no válido.");
+      const svc = svcRow(b.svc);
+      if (!svc || !svc.active)
+        return fail(res, 400, "Ese servicio no está disponible por ahora.");
       const ref = (b.ref || "").trim();
       if (ref.length < 5) return fail(res, 400, "Escribe dónde estás, con una referencia.");
       const r = { id: "r" + Date.now() + crypto.randomBytes(3).toString("hex"),
-        svc: b.svc, price: SERVICES[b.svc], userPhone: me.phone, userName: me.name,
+        svc: b.svc, price: svc.price, userPhone: me.phone, userName: me.name,
         ref, car: (b.car || "").trim(),
         coords: b.coords ? JSON.stringify(b.coords) : null,
         status: "pendiente", provPhone: null, provName: "", ts: Date.now() };
