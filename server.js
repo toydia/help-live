@@ -997,6 +997,7 @@ const server = http.createServer(async (req, res) => {
 
     return fail(res, 404, "Ruta no encontrada.");
   } catch (e) {
+     console.error("[500]", req.method, p, "-", e && e.message);
     return fail(res, 500, "Error del servidor.");
   }
 });
