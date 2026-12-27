@@ -873,6 +873,16 @@ const server = http.createServer(async (req, res) => {
          de Stripe (ahí el proveedor pone SU tarjeta/cuenta bancaria). */
       let prov = db.prepare("SELECT stripeAccount FROM providers WHERE phone=?").get(me.phone);
       let acct = prov && prov.stripeAccount;
+      if (acct) {
+        /* Si la cuenta guardada no existe en el modo actual de Stripe
+           (p. ej. se creó en modo prueba y ya estamos en vivo), se olvida
+           y se crea una nueva. */
+        try { await stripeApi("GET", "/accounts/" + encodeURIComponent(acct)); }
+        catch (e) {
+          db.prepare("UPDATE providers SET stripeAccount=NULL,payoutReady=0 WHERE phone=?").run(me.phone);
+          acct = null;
+        }
+      }
       if (!acct) {
         const created = await stripeApi("POST", "/accounts", {
           country: "MX", email: undefined,
@@ -894,13 +904,18 @@ const server = http.createServer(async (req, res) => {
       if (STRIPE_MODE !== "simulado") {
         const prov = db.prepare("SELECT stripeAccount FROM providers WHERE phone=?").get(me.phone);
         if (prov && prov.stripeAccount) {
-          const acct = await stripeApi("GET", "/accounts/" + encodeURIComponent(prov.stripeAccount));
-          const ready = !!(acct.payouts_enabled && acct.charges_enabled);
-          const card = acct.external_accounts && acct.external_accounts.data &&
-            acct.external_accounts.data[0];
-          db.prepare("UPDATE providers SET payoutReady=?,payoutBrand=?,payoutLast4=? WHERE phone=?")
-            .run(ready ? 1 : 0, card ? (card.brand || card.bank_name || "Cuenta") : "Stripe",
-              card ? (card.last4 || "") : "····", me.phone);
+          try {
+            const acct = await stripeApi("GET", "/accounts/" + encodeURIComponent(prov.stripeAccount));
+            const ready = !!(acct.payouts_enabled && acct.charges_enabled);
+            const card = acct.external_accounts && acct.external_accounts.data &&
+              acct.external_accounts.data[0];
+            db.prepare("UPDATE providers SET payoutReady=?,payoutBrand=?,payoutLast4=? WHERE phone=?")
+              .run(ready ? 1 : 0, card ? (card.brand || card.bank_name || "Cuenta") : "Stripe",
+                card ? (card.last4 || "") : "····", me.phone);
+          } catch (e) {
+            /* Cuenta de otro modo de Stripe: se olvida para crearla de nuevo. */
+            db.prepare("UPDATE providers SET stripeAccount=NULL,payoutReady=0 WHERE phone=?").run(me.phone);
+          }
         }
       }
       return send(res, 200, { account: accountOf("prov", me.phone) });
