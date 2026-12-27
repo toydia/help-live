@@ -877,7 +877,7 @@ const server = http.createServer(async (req, res) => {
         const created = await stripeApi("POST", "/accounts", {
           country: "MX", email: undefined,
           controller: { losses: { payments: "stripe" },
-            fees: { payer: "account" }, dashboard: { type: "express" } },
+            fees: { payer: "account" }, stripe_dashboard: { type: "express" } },
           capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
           metadata: { help_phone: me.phone } });
         acct = created.id;
