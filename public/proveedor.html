@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Help Proveedor</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#111111">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Help">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<style>
+  :root{ --amber:#f5a400; --ink:#111; --gray:#6f6f6f; --line:#e7e7e7; --card:#f4f4f5; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; padding:0; background:#fff; color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  button{ font-family:inherit; cursor:pointer; }
+  input,select,textarea{ font-family:inherit; }
+  .hidden{ display:none !important; }
+
+  /* ---------- marca ---------- */
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand .logo{ width:52px; height:52px; border-radius:14px; background:#000;
+    display:flex; align-items:center; justify-content:center; flex:0 0 auto;
+    box-shadow:0 0 0 2px #ececec; }
+  .brand .word{ font-size:34px; font-weight:800; letter-spacing:.3px; line-height:1; }
+  .brand .word .dot{ color:var(--amber); }
+  .brand .word .bar{ display:block; width:44px; height:5px; border-radius:3px;
+    background:var(--amber); margin-top:5px; }
+  .brand.small .logo{ width:40px; height:40px; border-radius:11px; }
+  .brand.small .word{ font-size:25px; }
+  .brand.small .word .bar{ width:32px; height:4px; margin-top:3px; }
+  .tagline{ color:var(--gray); font-size:16px; margin:10px 0 0 2px; }
+
+  /* ---------- pantallas ---------- */
+  .screen{ min-height:100vh; display:flex; flex-direction:column; }
+  .pad{ padding:20px 18px 28px; }
+
+  /* ---------- selector Usuario / Proveedor ---------- */
+  .toggle{ display:flex; background:#eeeef0; border-radius:999px; padding:5px; margin:22px 0 18px; }
+  .toggle button{ flex:1; border:0; background:transparent; padding:13px 0; border-radius:999px;
+    font-size:18px; font-weight:700; color:var(--ink); }
+  .toggle button.on{ background:#111; color:#fff; }
+
+  /* ---------- tarjetas y formularios ---------- */
+  .card{ background:var(--card); border-radius:18px; padding:18px 16px; margin-bottom:16px; }
+  .card p.q{ margin:0 0 12px; font-size:17px; }
+  .btn-outline{ width:100%; background:#fff; border:2px solid #111; color:#111;
+    border-radius:14px; padding:15px 10px; font-size:17px; font-weight:600; }
+  .btn-amber{ width:100%; background:var(--amber); border:0; color:#111;
+    border-radius:14px; padding:16px 10px; font-size:18px; font-weight:800; }
+  .btn-black{ width:100%; background:#111; border:0; color:#fff;
+    border-radius:14px; padding:16px 10px; font-size:18px; font-weight:700; }
+  .btn-ghost{ width:100%; background:transparent; border:0; color:var(--gray);
+    padding:12px; font-size:15px; font-weight:600; }
+  .bar-toggle{ width:100%; background:#111; color:#fff; border:0; border-radius:16px;
+    padding:17px 18px; font-size:19px; font-weight:700; display:flex;
+    justify-content:space-between; align-items:center; }
+  .bar-toggle .chev{ font-size:20px; transition:transform .2s; }
+  .bar-toggle.closed .chev{ transform:rotate(180deg); }
+  .note{ color:var(--gray); font-size:15px; line-height:1.45; margin:14px 2px; }
+  label.f{ display:block; font-size:16px; font-weight:600; margin:16px 0 8px; }
+  input.in, select.in, textarea.in{ width:100%; padding:15px 14px; font-size:16px;
+    border:0; border-radius:12px; background:var(--card); color:var(--ink); }
+  textarea.in{ resize:vertical; min-height:64px; }
+  .err{ color:#d43a2a; font-size:15px; min-height:20px; margin:10px 2px 0; }
+  .ok{ color:#1c7c34; font-size:15px; min-height:20px; margin:10px 2px 0; }
+
+  /* ---------- encabezado de paneles ---------- */
+  .topbar{ display:flex; align-items:center; justify-content:space-between;
+    padding:14px 16px 10px; }
+  .chip{ background:#eeeef0; border:0; border-radius:999px; padding:10px 16px;
+    font-size:15px; font-weight:600; color:var(--ink); }
+  .chip.amber{ background:var(--amber); }
+
+  /* ---------- mapa local (dibujado, sin internet) ---------- */
+  .mapwrap{ position:relative; height:38vh; min-height:230px; overflow:hidden;
+    background:#e9ede3; }
+  .mapwrap svg{ position:absolute; inset:0; width:100%; height:100%; }
+  .pin{ position:absolute; left:50%; top:50%; transform:translate(-50%,-100%);
+    text-align:center; }
+  .pin .dot{ width:26px; height:26px; border-radius:50%; background:var(--amber);
+    border:5px solid #111; margin:0 auto; box-shadow:0 2px 8px rgba(0,0,0,.35);
+    animation:pulse 1.8s infinite; }
+  @keyframes pulse{ 0%{ box-shadow:0 0 0 0 rgba(245,164,0,.45);} 70%{ box-shadow:0 0 0 16px rgba(245,164,0,0);} 100%{ box-shadow:0 0 0 0 rgba(245,164,0,0);} }
+  .btn-ajustar{ position:absolute; top:12px; right:12px; background:#fff; border:0;
+    border-radius:999px; padding:10px 16px; font-size:15px; font-weight:700;
+    color:#8a5a00; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+  .coords{ position:absolute; left:12px; bottom:10px; background:rgba(255,255,255,.92);
+    border-radius:10px; padding:6px 10px; font-size:12.5px; color:#444; max-width:75%; }
+
+  /* ---------- hoja de servicios ---------- */
+  .sheet{ background:#fff; border-radius:26px 26px 0 0; margin-top:-22px;
+    position:relative; padding:10px 18px 30px; box-shadow:0 -4px 18px rgba(0,0,0,.06); flex:1; }
+  .grab{ width:44px; height:5px; border-radius:3px; background:#d9d9d9; margin:6px auto 8px; }
+  .svc{ display:flex; align-items:center; gap:14px; width:100%; text-align:left;
+    background:transparent; border:0; border-bottom:1px solid var(--line);
+    padding:16px 2px; }
+  .svc:last-child{ border-bottom:0; }
+  .svc .ic{ width:64px; height:64px; border-radius:16px; background:var(--card);
+    flex:0 0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .svc .ic img{ width:100%; height:100%; object-fit:cover; }
+  .svc .tx{ flex:1; min-width:0; }
+  .svc .nm{ font-size:20px; font-weight:800; line-height:1.15; }
+  .svc .ds{ color:var(--gray); font-size:15px; line-height:1.35; margin-top:3px; }
+  .svc .nt{ font-size:14.5px; line-height:1.4; margin-top:5px; }
+  .svc .pr{ font-size:21px; font-weight:800; white-space:nowrap; }
+  .svc .pr .d{ color:var(--amber); }
+
+  /* ---------- solicitudes ---------- */
+  .req{ background:var(--card); border-radius:16px; padding:15px 16px; margin-bottom:12px; }
+  .req .r1{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+  .req .nm{ font-size:17px; font-weight:800; }
+  .req .meta{ color:var(--gray); font-size:14px; margin-top:4px; line-height:1.45; }
+  .st{ font-size:12.5px; font-weight:800; padding:5px 10px; border-radius:999px; white-space:nowrap; }
+  .st.pendiente{ background:#fdeec9; color:#8a5a00; }
+  .st.aceptada{ background:#dbeafe; color:#1e40af; }
+  .st.en_camino{ background:#e0e7ff; color:#3730a3; }
+  .st.completada{ background:#d7f3e0; color:#166534; }
+  .st.cancelada{ background:#fde2e0; color:#991b1b; }
+  .req .acts{ display:flex; gap:10px; margin-top:12px; }
+  .req .acts button{ flex:1; border:0; border-radius:12px; padding:12px 6px;
+    font-size:15px; font-weight:700; }
+  .b-acc{ background:var(--amber); color:#111; }
+  .b-dark{ background:#111; color:#fff; }
+  .b-soft{ background:#fff; color:#111; border:2px solid #ddd !important; }
+  h2.sec{ font-size:19px; margin:20px 0 10px; }
+  .empty{ color:var(--gray); font-size:15.5px; line-height:1.5; padding:8px 2px; }
+  .switch{ display:flex; align-items:center; justify-content:space-between;
+    background:var(--card); border-radius:16px; padding:16px; }
+  .switch .t{ font-size:17px; font-weight:700; }
+  .switch .s{ color:var(--gray); font-size:13.5px; margin-top:2px; }
+  .pill{ width:58px; height:32px; border-radius:999px; background:#cfcfd4; border:0; position:relative; flex:0 0 auto; }
+  .pill::after{ content:""; position:absolute; top:3px; left:3px; width:26px; height:26px;
+    border-radius:50%; background:#fff; transition:left .15s; }
+  .pill.on{ background:#22a355; }
+  .pill.on::after{ left:29px; }
+  .flash{ animation:flash 1s 3; }
+  @keyframes flash{ 0%,100%{ background:var(--card);} 50%{ background:#fdeec9;} }
+  .big-price{ font-size:30px; font-weight:800; }
+  .big-price .d{ color:var(--amber); }
+
+  /* ---------- aviso: pronto en tu ciudad (v2.0) ---------- */
+  .pronto{ background:var(--amber); color:#111; border-radius:18px; padding:20px 16px;
+    text-align:center; margin:18px 0 4px; }
+  .pronto .t{ font-size:26px; font-weight:800; line-height:1.15; }
+  .pronto .s{ font-size:15.5px; margin-top:6px; line-height:1.4; }
+  .svc:disabled{ opacity:.5; cursor:default; }
+
+  /* ---------- tarjetas / pagos ---------- */
+  .paybanner{ border-radius:16px; padding:15px 16px; margin-bottom:14px; font-size:16.5px;
+    line-height:1.45; }
+  .paybanner.warn{ background:#fdeec9; color:#7a5200; }
+  .paybanner.good{ background:#d7f3e0; color:#166534; }
+  .paybanner button{ margin-top:10px; }
+  .testnote{ background:#eef2ff; color:#3730a3; border-radius:12px; padding:11px 13px;
+    font-size:14.5px; line-height:1.45; margin-bottom:14px; }
+</style>
+</head>
+<body>
+
+<!-- Help — entrada de PROVEEDOR. El rol es FIJO: esta página solo
+     registra y entra proveedores. La entrada de usuario vive en
+     /usuario.html y la combinada de antes en /index.html. -->
+<!-- ================= INICIO / CUENTAS ================= -->
+<section id="screen-auth" class="screen">
+  <div class="pad">
+    <div class="brand" id="brandMain">
+      <div class="logo"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
+      <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
+    </div>
+    <p class="tagline">Auxilio vial global.</p>
+
+    <div class="pronto"><div class="t">Pronto en tu ciudad</div><div class="s">Los servicios todavía no están disponibles.</div></div>
+
+    <h2 class="sec" style="margin:22px 0 14px">Proveedor</h2>
+
+    <div id="authBox">
+    <div class="card">
+      <p class="q">¿Ya estás inscrito?</p>
+      <button type="button" class="btn-outline" id="btnShowLogin">Iniciar sesión</button>
+      <div id="loginBox" class="hidden">
+        <label class="f" for="li-phone">Tu teléfono</label>
+        <input class="in" id="li-phone" type="tel" inputmode="tel" placeholder="Ej. 33 1234 5678" autocomplete="off">
+        <div style="height:12px"></div>
+        <button type="button" class="btn-black" id="btnLogin">Entrar</button>
+      </div>
+      <p class="err" id="loginErr"></p>
+    </div>
+
+    <button type="button" class="bar-toggle" id="regToggle">Crear cuenta <span class="chev">⌃</span></button>
+    <div id="regBox">
+      <p class="note">Es una sola vez: este aparato recordará tu cuenta.</p>
+      <label class="f" for="rg-name">Tu nombre</label>
+      <input class="in" id="rg-name" type="text" placeholder="Ej. Juan Pérez" autocomplete="off">
+      <label class="f" for="rg-phone">Tu teléfono</label>
+      <input class="in" id="rg-phone" type="tel" inputmode="tel" placeholder="Ej. 33 1234 5678" autocomplete="off">
+      <div id="provFields">
+        <label class="f" for="rg-service">¿Qué servicio ofreces?</label>
+        <select class="in" id="rg-service"></select>
+        <label class="f" for="rg-zone">Tu zona de trabajo</label>
+        <input class="in" id="rg-zone" type="text" placeholder="Ej. Tlaquepaque y alrededores" autocomplete="off">
+      </div>
+      <div style="height:18px"></div>
+      <button type="button" class="btn-amber" id="btnRegister">Crear mi cuenta</button>
+      <p class="err" id="regErr"></p>
+    </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PANEL DE PROVEEDOR ================= -->
+<section id="screen-prov" class="screen hidden">
+  <div class="topbar">
+    <div class="brand small">
+      <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
+      <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
+    </div>
+    <span class="chip amber">Proveedor</span>
+  </div>
+  <div class="pad" style="padding-top:6px">
+    <p class="note" id="provHello" style="margin-top:0"></p>
+    <div class="switch">
+      <div><div class="t">Disponible</div><div class="s">Recibir solicitudes de auxilio</div></div>
+      <button type="button" class="pill on" id="availPill" aria-label="Disponibilidad"></button>
+    </div>
+    <h2 class="sec">💰 Lo que has ganado</h2>
+    <div id="earningsBox"></div>
+    <h2 class="sec">Solicitudes nuevas</h2>
+    <div id="newReqList"></div>
+    <h2 class="sec">Mis servicios</h2>
+    <div id="mySvcList"></div>
+    <button type="button" class="btn-ghost" id="btnLogoutProv">Cerrar sesión</button>
+  </div>
+</section>
+
+<script>
+"use strict";
+/* ============ datos (los servicios viven en el servidor) ============ */
+var SERVICES = [
+  { id:"corriente", name:"Paso de corriente", desc:"Si tu batería se descargó", price:250, img:"icono-corriente.webp" },
+  { id:"llanta", name:"Cambio de llanta", desc:"Ponchadura o llanta dañada", price:500, img:"icono-llanta.webp" },
+  { id:"compania", name:"Asistencia de compañía", desc:"Acompañamiento mientras esperas", price:350, img:"icono-compania.webp" },
+  { id:"grua", name:"Grúa", desc:"Traslado de tu vehículo", price:1000, img:"icono-grua.webp" },
+  { id:"gasolina", name:"Gasolina", desc:"Te la llevamos si te quedaste sin combustible", price:250, img:"icono-gasolina.webp",
+    note:"Más el costo de la gasolina según los litros, al precio de la gasolinera." },
+  { id:"mecanica", name:"Mecánica básica", desc:"Visita y revisión de tu coche en el lugar", price:450, img:"icono-mecanica.webp",
+    note:"Una reparación mayor se cotiza en el lugar." },
+  { id:"apertura", name:"Apertura de puerta", desc:"Cuando las llaves se quedan adentro", price:350, img:"" }
+];
+var STATUS = { pendiente:"Buscando proveedor", aceptada:"Proveedor asignado",
+  en_camino:"Proveedor en camino", completada:"Completado", cancelada:"Cancelada" };
+var SES_KEY = "helpsession_proveedor_v1";
+
+function money(n){ return "$" + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function normPhone(p){ return (p||"").replace(/\D/g,""); }
+function esc(s){ return (s||"").replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+var liveServices = null;   /* servicios prendidos según el servidor (panel del dueño) */
+function svcById(id){ var list = liveServices || SERVICES;
+  for(var i=0;i<list.length;i++) if(list[i].id===id) return list[i];
+  for(var j=0;j<SERVICES.length;j++) if(SERVICES[j].id===id) return SERVICES[j];
+  return null; }
+function $(id){ return document.getElementById(id); }
+
+/* ============ sesión y API (el servidor compartido reparte) ============ */
+var session = null;   /* { token, role, phone } — solo esto guarda el aparato */
+var account = null;   /* la cuenta según el servidor */
+function getStoredSession(){ try{ return JSON.parse(localStorage.getItem(SES_KEY)); }catch(e){ return null; } }
+function setStoredSession(s){ try{ if(s) localStorage.setItem(SES_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SES_KEY); }catch(e){} }
+function api(method, path, body){
+  var opts = { method: method, headers: {} };
+  if(session && session.token) opts.headers["Authorization"] = "Bearer " + session.token;
+  if(body){ opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  return fetch(path, opts).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      if(!r.ok) throw new Error(j.error || "Algo salió mal. Intenta de nuevo.");
+      return j;
+    });
+  }).catch(function(e){
+    if(e && e.message && e.message !== "Failed to fetch") throw e;
+    throw new Error("Sin conexión con el servidor. Revisa tu internet.");
+  });
+}
+function saveSession(token, role, phone){
+  session = { token: token, role: role, phone: phone };
+  setStoredSession(session);
+}
+
+/* ============ arranque ============ */
+var role = "prov";
+document.addEventListener("DOMContentLoaded", function(){
+  var sel = $("rg-service");
+  SERVICES.forEach(function(s){ var o=document.createElement("option");
+    o.value=s.id; o.textContent=s.name; sel.appendChild(o); });
+  loadServiceOptions();
+  wire();
+  var stored = getStoredSession();
+  if(stored && stored.token){
+    session = stored;
+    api("GET", "/api/me").then(function(j){
+      /* El rol de esta entrada es FIJO (proveedor): una sesión de otro
+         rol guardada en este aparato no sirve aquí y se descarta. */
+      if(j.account.role !== "prov"){ session = null; setStoredSession(null); show("screen-auth"); return; }
+      account = j.account; enterPanel();
+    }).catch(function(){ session = null; setStoredSession(null); show("screen-auth"); });
+  } else show("screen-auth");
+});
+function show(id){ ["screen-auth","screen-prov"].forEach(function(x){
+  $(x).classList.toggle("hidden", x!==id); }); window.scrollTo(0,0); }
+
+/* ============ inicio / registro (rol FIJO: proveedor) ============ */
+function wire(){
+  /* Movimiento secreto del dueño (orden 2026-12-26): tocar el logo
+     de la pantalla principal 5 veces seguidas rápido (máximo ~2 s
+     entre toques) abre el panel de administrador. Sin enlace, sin
+     texto y sin ninguna pista visible en la app. */
+  var taps = 0, lastTap = 0;
+  $("brandMain").onclick = function(){
+    var now = Date.now();
+    taps = (now - lastTap <= 2000) ? taps + 1 : 1;
+    lastTap = now;
+    if(taps >= 5){ taps = 0; location.href = "/admin.html"; }
+  };
+  $("btnShowLogin").onclick = function(){ $("loginBox").classList.toggle("hidden"); };
+  $("regToggle").onclick = function(){ var b=$("regBox");
+    b.classList.toggle("hidden"); $("regToggle").classList.toggle("closed", b.classList.contains("hidden")); };
+  $("btnLogin").onclick = doLogin;
+  $("btnRegister").onclick = doRegister;
+  $("btnLogoutProv").onclick = logout;
+  $("availPill").onclick = toggleAvail;
+}
+function doLogin(){
+  var phone = normPhone($("li-phone").value);
+  $("loginErr").textContent = "";
+  api("POST", "/api/login", { role: role, phone: phone }).then(function(j){
+    account = j.account; saveSession(j.token, role, phone); enterPanel();
+  }).catch(function(e){ $("loginErr").textContent = e.message; });
+}
+function doRegister(){
+  var name = $("rg-name").value.trim(), phone = normPhone($("rg-phone").value);
+  if(name.length < 2){ $("regErr").textContent = "Escribe tu nombre."; return; }
+  if(phone.length < 8){ $("regErr").textContent = "Escribe un teléfono válido."; return; }
+  var body = { role: role, name: name, phone: phone,
+    service: $("rg-service").value, zone: $("rg-zone").value.trim() };
+  $("regErr").textContent = "";
+  api("POST", "/api/register", body).then(function(j){
+    account = j.account; saveSession(j.token, role, phone); enterPanel();
+  }).catch(function(e){ $("regErr").textContent = e.message; });
+}
+function logout(){
+  var done = function(){ setStoredSession(null); location.reload(); };
+  if(session) api("POST", "/api/logout").then(done).catch(done); else done();
+}
+function enterPanel(){
+  if(!account) return;
+  show("screen-prov");
+  $("provHello").textContent = "Hola, " + account.name + " · " + (svcById(account.service)?svcById(account.service).name:"") + (account.zone?(" · "+account.zone):"");
+  $("availPill").classList.toggle("on", !!account.available);
+  renderEarnings(); renderProvider();
+  startProvWatch();
+}
+
+/* ============ servicios (nombres del servidor) ============ */
+/* Los servicios prendidos y sus nombres vienen del servidor: el
+   dueño los cambia en su panel. Aquí solo refrescan el selector de
+   registro y los nombres que se ven en las solicitudes. */
+function loadServiceOptions(){
+  fetch("/api/services").then(function(r){ return r.json(); }).then(function(j){
+    if(!j.services || !j.services.length) return;
+    liveServices = j.services.map(function(sv){
+      var pres = null;
+      for(var i=0;i<SERVICES.length;i++) if(SERVICES[i].id===sv.id) pres = SERVICES[i];
+      return { id: sv.id, name: sv.name, price: sv.price,
+        desc: (pres && pres.desc) || sv.descr || "",
+        img: (pres && pres.img) || "",
+        note: (pres && pres.note) || "" };
+    });
+    var sel = $("rg-service");
+    if(sel){ var antes = sel.value; sel.innerHTML = "";
+      liveServices.forEach(function(sv){ var o = document.createElement("option");
+        o.value = sv.id; o.textContent = sv.name; sel.appendChild(o); });
+      if(antes) sel.value = antes; }
+  }).catch(function(){});
+}
+function reqCard(r, mine){
+  var s = svcById(r.svc);
+  return '<div class="req"><div class="r1"><span class="nm">'+(s?s.name:r.svc)+'</span>'
+    + '<span class="st '+r.status+'">'+STATUS[r.status]+'</span></div>'
+    + '<div class="meta">'+money(r.price)+' · '+new Date(r.ts).toLocaleString("es-MX")+'<br>'
+    + '📍 '+esc(r.ref) + (r.car ? '<br>🚗 '+esc(r.car) : '')
+    + (mine && r.provName ? '<br>Proveedor: '+esc(r.provName) : '')
+    + (r.payment ? '<br>💳 Pago con tarjeta: '+(r.payment==="preparado_simulado" ? 'preparado' : esc(r.payment)) : '')
+    + (!mine ? '<br>Cliente: '+esc(r.userName)+' · '+esc(r.userPhone) : '')
+    + '</div></div>';
+}
+/* ============ proveedor ============ */
+/* El proveedor no se registra en ningún procesador: el cobro cae en
+   la cuenta única de Help y aquí se le muestra lo que lleva ganado
+   (la suma de sus servicios completados, según el servidor). */
+function renderEarnings(){
+  var box = $("earningsBox"); if(!box || !account) return;
+  var e = account.earnings || { total: 0, jobs: 0 };
+  box.innerHTML = '<div class="paybanner good">💰 Has ganado <b>' + money(e.total)
+    + '</b> en ' + e.jobs + (e.jobs === 1 ? ' servicio completado' : ' servicios completados')
+    + '.<br><span style="font-size:14.5px">El cobro de cada servicio cae en la cuenta de Help; '
+    + 'esta es la cuenta de lo que se te debe.</span></div>';
+}
+var knownPending = null, provTimer = null;
+function toggleAvail(){
+  var pill = $("availPill");
+  var next = !pill.classList.contains("on");
+  pill.classList.toggle("on", next);
+  api("POST", "/api/provider/availability", { available: next }).catch(function(){
+    pill.classList.toggle("on", !next); });
+}
+function renderProvider(){
+  if(!session) return;
+  /* La cuenta se refresca también: trae lo ganado al día. */
+  api("GET", "/api/me").then(function(j){ account = j.account; renderEarnings(); }).catch(function(){});
+  Promise.all([ api("GET", "/api/provider/available"), api("GET", "/api/provider/mine") ])
+  .then(function(res){
+    var news = res[0].requests;
+    $("newReqList").innerHTML = news.length ? news.map(function(r){
+      var btn = '<div class="acts"><button type="button" class="b-acc" data-accept="'+r.id+'">Aceptar servicio</button></div>';
+      return reqCard(r,false).replace("</div></div>", btn + '</div></div>');
+    }).join("") : '<p class="empty">No hay solicitudes nuevas por ahora.</p>';
+    var mine = res[1].requests.filter(function(r){ return r.status!=="completada" && r.status!=="cancelada"; });
+    $("mySvcList").innerHTML = mine.length ? mine.map(function(r){
+      var nxt = r.status==="aceptada" ? '<button type="button" class="b-dark" data-step="en_camino:'+r.id+'">Voy en camino</button>'
+        : r.status==="en_camino" ? '<button type="button" class="b-acc" data-step="completada:'+r.id+'">Terminar servicio</button>' : '';
+      return reqCard(r,false).replace("</div></div>", '<div class="acts">'+nxt+'</div></div></div>');
+    }).join("") : '<p class="empty">Aún no aceptas servicios. Los que aceptes aparecerán aquí.</p>';
+    var as = document.querySelectorAll("[data-accept]");
+    for(var i=0;i<as.length;i++) as[i].onclick = function(){
+      var id = this.getAttribute("data-accept");
+      api("POST", "/api/provider/requests/" + id + "/accept").then(renderProvider).catch(renderProvider);
+    };
+    var ss = document.querySelectorAll("[data-step]");
+    for(var j=0;j<ss.length;j++) ss[j].onclick = function(){
+      var parts = this.getAttribute("data-step").split(":");
+      api("POST", "/api/provider/requests/" + parts[1] + "/step", { status: parts[0] })
+        .then(renderProvider).catch(renderProvider);
+    };
+  }).catch(function(){ /* sin conexión: se reintenta solo con el vigilante */ });
+}
+function beep(){
+  try{ var Ctx = window.AudioContext || window.webkitAudioContext; if(!Ctx) return;
+    var ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination); o.type="sine"; o.frequency.value=880;
+    g.gain.setValueAtTime(0.25, ctx.currentTime);
+    o.start(); o.stop(ctx.currentTime+0.35);
+    setTimeout(function(){ try{ var o2=ctx.createOscillator(), g2=ctx.createGain();
+      o2.connect(g2); g2.connect(ctx.destination); o2.frequency.value=880;
+      g2.gain.setValueAtTime(0.25, ctx.currentTime); o2.start(); o2.stop(ctx.currentTime+0.35); }catch(e){} }, 450);
+  }catch(e){}
+  try{ if(navigator.vibrate) navigator.vibrate([200,100,200]); }catch(e){}
+}
+function startProvWatch(){ if(provTimer) return;
+  provTimer = setInterval(function(){
+    if(!session) return;
+    api("GET", "/api/provider/available").then(function(j){
+      var pend = j.requests.length;
+      if(knownPending !== null && pend > knownPending && $("availPill").classList.contains("on")) beep();
+      knownPending = pend;
+      renderProvider();
+    }).catch(function(){});
+  }, 4000);
+  api("GET", "/api/provider/available").then(function(j){ knownPending = j.requests.length; }).catch(function(){});
+}
+
+</script>
+</body>
+</html>
