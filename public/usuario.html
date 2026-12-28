@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Help</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#111111">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Help">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<style>
+  :root{ --amber:#f5a400; --ink:#111; --gray:#6f6f6f; --line:#e7e7e7; --card:#f4f4f5; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; padding:0; background:#fff; color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  button{ font-family:inherit; cursor:pointer; }
+  input,select,textarea{ font-family:inherit; }
+  .hidden{ display:none !important; }
+
+  /* ---------- marca ---------- */
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand .logo{ width:52px; height:52px; border-radius:14px; background:#000;
+    display:flex; align-items:center; justify-content:center; flex:0 0 auto;
+    box-shadow:0 0 0 2px #ececec; }
+  .brand .word{ font-size:34px; font-weight:800; letter-spacing:.3px; line-height:1; }
+  .brand .word .dot{ color:var(--amber); }
+  .brand .word .bar{ display:block; width:44px; height:5px; border-radius:3px;
+    background:var(--amber); margin-top:5px; }
+  .brand.small .logo{ width:40px; height:40px; border-radius:11px; }
+  .brand.small .word{ font-size:25px; }
+  .brand.small .word .bar{ width:32px; height:4px; margin-top:3px; }
+  .tagline{ color:var(--gray); font-size:16px; margin:10px 0 0 2px; }
+
+  /* ---------- pantallas ---------- */
+  .screen{ min-height:100vh; display:flex; flex-direction:column; }
+  .pad{ padding:20px 18px 28px; }
+
+  /* ---------- selector Usuario / Proveedor ---------- */
+  .toggle{ display:flex; background:#eeeef0; border-radius:999px; padding:5px; margin:22px 0 18px; }
+  .toggle button{ flex:1; border:0; background:transparent; padding:13px 0; border-radius:999px;
+    font-size:18px; font-weight:700; color:var(--ink); }
+  .toggle button.on{ background:#111; color:#fff; }
+
+  /* ---------- tarjetas y formularios ---------- */
+  .card{ background:var(--card); border-radius:18px; padding:18px 16px; margin-bottom:16px; }
+  .card p.q{ margin:0 0 12px; font-size:17px; }
+  .btn-outline{ width:100%; background:#fff; border:2px solid #111; color:#111;
+    border-radius:14px; padding:15px 10px; font-size:17px; font-weight:600; }
+  .btn-amber{ width:100%; background:var(--amber); border:0; color:#111;
+    border-radius:14px; padding:16px 10px; font-size:18px; font-weight:800; }
+  .btn-black{ width:100%; background:#111; border:0; color:#fff;
+    border-radius:14px; padding:16px 10px; font-size:18px; font-weight:700; }
+  .btn-ghost{ width:100%; background:transparent; border:0; color:var(--gray);
+    padding:12px; font-size:15px; font-weight:600; }
+  .bar-toggle{ width:100%; background:#111; color:#fff; border:0; border-radius:16px;
+    padding:17px 18px; font-size:19px; font-weight:700; display:flex;
+    justify-content:space-between; align-items:center; }
+  .bar-toggle .chev{ font-size:20px; transition:transform .2s; }
+  .bar-toggle.closed .chev{ transform:rotate(180deg); }
+  .note{ color:var(--gray); font-size:15px; line-height:1.45; margin:14px 2px; }
+  label.f{ display:block; font-size:16px; font-weight:600; margin:16px 0 8px; }
+  input.in, select.in, textarea.in{ width:100%; padding:15px 14px; font-size:16px;
+    border:0; border-radius:12px; background:var(--card); color:var(--ink); }
+  textarea.in{ resize:vertical; min-height:64px; }
+  .err{ color:#d43a2a; font-size:15px; min-height:20px; margin:10px 2px 0; }
+  .ok{ color:#1c7c34; font-size:15px; min-height:20px; margin:10px 2px 0; }
+
+  /* ---------- encabezado de paneles ---------- */
+  .topbar{ display:flex; align-items:center; justify-content:space-between;
+    padding:14px 16px 10px; }
+  .chip{ background:#eeeef0; border:0; border-radius:999px; padding:10px 16px;
+    font-size:15px; font-weight:600; color:var(--ink); }
+  .chip.amber{ background:var(--amber); }
+
+  /* ---------- mapa local (dibujado, sin internet) ---------- */
+  .mapwrap{ position:relative; height:38vh; min-height:230px; overflow:hidden;
+    background:#e9ede3; }
+  .mapwrap svg{ position:absolute; inset:0; width:100%; height:100%; }
+  .pin{ position:absolute; left:50%; top:50%; transform:translate(-50%,-100%);
+    text-align:center; }
+  .pin .dot{ width:26px; height:26px; border-radius:50%; background:var(--amber);
+    border:5px solid #111; margin:0 auto; box-shadow:0 2px 8px rgba(0,0,0,.35);
+    animation:pulse 1.8s infinite; }
+  @keyframes pulse{ 0%{ box-shadow:0 0 0 0 rgba(245,164,0,.45);} 70%{ box-shadow:0 0 0 16px rgba(245,164,0,0);} 100%{ box-shadow:0 0 0 0 rgba(245,164,0,0);} }
+  .btn-ajustar{ position:absolute; top:12px; right:12px; background:#fff; border:0;
+    border-radius:999px; padding:10px 16px; font-size:15px; font-weight:700;
+    color:#8a5a00; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+  .coords{ position:absolute; left:12px; bottom:10px; background:rgba(255,255,255,.92);
+    border-radius:10px; padding:6px 10px; font-size:12.5px; color:#444; max-width:75%; }
+
+  /* ---------- hoja de servicios ---------- */
+  .sheet{ background:#fff; border-radius:26px 26px 0 0; margin-top:-22px;
+    position:relative; padding:10px 18px 30px; box-shadow:0 -4px 18px rgba(0,0,0,.06); flex:1; }
+  .grab{ width:44px; height:5px; border-radius:3px; background:#d9d9d9; margin:6px auto 8px; }
+  .svc{ display:flex; align-items:center; gap:14px; width:100%; text-align:left;
+    background:transparent; border:0; border-bottom:1px solid var(--line);
+    padding:16px 2px; }
+  .svc:last-child{ border-bottom:0; }
+  .svc .ic{ width:64px; height:64px; border-radius:16px; background:var(--card);
+    flex:0 0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .svc .ic img{ width:100%; height:100%; object-fit:cover; }
+  .svc .tx{ flex:1; min-width:0; }
+  .svc .nm{ font-size:20px; font-weight:800; line-height:1.15; }
+  .svc .ds{ color:var(--gray); font-size:15px; line-height:1.35; margin-top:3px; }
+  .svc .nt{ font-size:14.5px; line-height:1.4; margin-top:5px; }
+  .svc .pr{ font-size:21px; font-weight:800; white-space:nowrap; }
+  .svc .pr .d{ color:var(--amber); }
+
+  /* ---------- solicitudes ---------- */
+  .req{ background:var(--card); border-radius:16px; padding:15px 16px; margin-bottom:12px; }
+  .req .r1{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+  .req .nm{ font-size:17px; font-weight:800; }
+  .req .meta{ color:var(--gray); font-size:14px; margin-top:4px; line-height:1.45; }
+  .st{ font-size:12.5px; font-weight:800; padding:5px 10px; border-radius:999px; white-space:nowrap; }
+  .st.pendiente{ background:#fdeec9; color:#8a5a00; }
+  .st.aceptada{ background:#dbeafe; color:#1e40af; }
+  .st.en_camino{ background:#e0e7ff; color:#3730a3; }
+  .st.completada{ background:#d7f3e0; color:#166534; }
+  .st.cancelada{ background:#fde2e0; color:#991b1b; }
+  .req .acts{ display:flex; gap:10px; margin-top:12px; }
+  .req .acts button{ flex:1; border:0; border-radius:12px; padding:12px 6px;
+    font-size:15px; font-weight:700; }
+  .b-acc{ background:var(--amber); color:#111; }
+  .b-dark{ background:#111; color:#fff; }
+  .b-soft{ background:#fff; color:#111; border:2px solid #ddd !important; }
+  h2.sec{ font-size:19px; margin:20px 0 10px; }
+  .empty{ color:var(--gray); font-size:15.5px; line-height:1.5; padding:8px 2px; }
+  .switch{ display:flex; align-items:center; justify-content:space-between;
+    background:var(--card); border-radius:16px; padding:16px; }
+  .switch .t{ font-size:17px; font-weight:700; }
+  .switch .s{ color:var(--gray); font-size:13.5px; margin-top:2px; }
+  .pill{ width:58px; height:32px; border-radius:999px; background:#cfcfd4; border:0; position:relative; flex:0 0 auto; }
+  .pill::after{ content:""; position:absolute; top:3px; left:3px; width:26px; height:26px;
+    border-radius:50%; background:#fff; transition:left .15s; }
+  .pill.on{ background:#22a355; }
+  .pill.on::after{ left:29px; }
+  .flash{ animation:flash 1s 3; }
+  @keyframes flash{ 0%,100%{ background:var(--card);} 50%{ background:#fdeec9;} }
+  .big-price{ font-size:30px; font-weight:800; }
+  .big-price .d{ color:var(--amber); }
+
+  /* ---------- aviso: pronto en tu ciudad (v2.0) ---------- */
+  .pronto{ background:var(--amber); color:#111; border-radius:18px; padding:20px 16px;
+    text-align:center; margin:18px 0 4px; }
+  .pronto .t{ font-size:26px; font-weight:800; line-height:1.15; }
+  .pronto .s{ font-size:15.5px; margin-top:6px; line-height:1.4; }
+  .svc:disabled{ opacity:.5; cursor:default; }
+
+  /* ---------- tarjetas / pagos ---------- */
+  .paybanner{ border-radius:16px; padding:15px 16px; margin-bottom:14px; font-size:16.5px;
+    line-height:1.45; }
+  .paybanner.warn{ background:#fdeec9; color:#7a5200; }
+  .paybanner.good{ background:#d7f3e0; color:#166534; }
+  .paybanner button{ margin-top:10px; }
+  .testnote{ background:#eef2ff; color:#3730a3; border-radius:12px; padding:11px 13px;
+    font-size:14.5px; line-height:1.45; margin-bottom:14px; }
+</style>
+</head>
+<body>
+
+<!-- Help — entrada de USUARIO (cliente). El rol es FIJO: esta página
+     solo registra y entra clientes. La entrada de proveedor vive en
+     /proveedor.html y la combinada de antes en /index.html. -->
+<!-- ================= INICIO / CUENTAS ================= -->
+<section id="screen-auth" class="screen">
+  <div class="pad">
+    <div class="brand" id="brandMain">
+      <div class="logo"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
+      <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
+    </div>
+    <p class="tagline">Auxilio vial global.</p>
+
+    <div class="pronto"><div class="t">Pronto en tu ciudad</div><div class="s">Los servicios todavía no están disponibles.</div></div>
+
+    <h2 class="sec" style="margin:22px 0 14px">Usuario</h2>
+
+    <div id="authBox">
+    <div class="card">
+      <p class="q">¿Ya estás inscrito?</p>
+      <button type="button" class="btn-outline" id="btnShowLogin">Iniciar sesión</button>
+      <div id="loginBox" class="hidden">
+        <label class="f" for="li-phone">Tu teléfono</label>
+        <input class="in" id="li-phone" type="tel" inputmode="tel" placeholder="Ej. 33 1234 5678" autocomplete="off">
+        <div style="height:12px"></div>
+        <button type="button" class="btn-black" id="btnLogin">Entrar</button>
+      </div>
+      <p class="err" id="loginErr"></p>
+    </div>
+
+    <button type="button" class="bar-toggle" id="regToggle">Crear cuenta <span class="chev">⌃</span></button>
+    <div id="regBox">
+      <p class="note">Es una sola vez: este aparato recordará tu cuenta.</p>
+      <label class="f" for="rg-name">Tu nombre</label>
+      <input class="in" id="rg-name" type="text" placeholder="Ej. Juan Pérez" autocomplete="off">
+      <label class="f" for="rg-phone">Tu teléfono</label>
+      <input class="in" id="rg-phone" type="tel" inputmode="tel" placeholder="Ej. 33 1234 5678" autocomplete="off">
+      <div style="height:18px"></div>
+      <button type="button" class="btn-amber" id="btnRegister">Crear mi cuenta</button>
+      <p class="err" id="regErr"></p>
+    </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PANEL DE USUARIO ================= -->
+<section id="screen-user" class="screen hidden">
+  <div class="topbar">
+    <div class="brand small">
+      <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#f5a400"/></svg></div>
+      <div class="word">Help<span class="dot">.</span><span class="bar"></span></div>
+    </div>
+    <div>
+      <button type="button" class="chip" id="btnMyCard">💳 Mi tarjeta</button>
+      <button type="button" class="chip" id="btnMyReqs">Mis solicitudes</button>
+    </div>
+  </div>
+
+  <!-- vista: servicios -->
+  <div id="user-home">
+    <div class="mapwrap">
+      <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect width="400" height="300" fill="#e9ede3"/>
+        <g stroke="#ffffff" stroke-width="7">
+          <path d="M0 40 H400 M0 95 H400 M0 150 H400 M0 205 H400 M0 260 H400"/>
+          <path d="M45 0 V300 M105 0 V300 M165 0 V300 M225 0 V300 M285 0 V300 M345 0 V300"/>
+        </g>
+        <g stroke="#d8dcd0" stroke-width="2">
+          <path d="M0 67 H400 M0 122 H400 M0 177 H400 M0 232 H400"/>
+          <path d="M75 0 V300 M135 0 V300 M195 0 V300 M255 0 V300 M315 0 V300"/>
+        </g>
+        <path d="M-10 285 L410 130" stroke="#f6cf6b" stroke-width="11" fill="none"/>
+        <path d="M60 -10 L250 310" stroke="#f6cf6b" stroke-width="9" fill="none"/>
+        <path d="M-10 60 L410 240" stroke="#efa9a3" stroke-width="8" fill="none"/>
+        <rect x="238" y="52" width="52" height="34" fill="#cfe3c0"/>
+        <rect x="88" y="160" width="40" height="28" fill="#cfe3c0"/>
+        <g font-family="sans-serif" fill="#7a7f72">
+          <text x="18" y="30" font-size="17" font-weight="700">Guadalajara</text>
+          <text x="196" y="168" font-size="14">Tlaquepaque</text>
+          <text x="238" y="126" font-size="10">Calle Gigantes</text>
+          <text x="120" y="205" font-size="10">Avenida Río Nilo</text>
+        </g>
+      </svg>
+      <button type="button" class="btn-ajustar" id="btnAdjust">📍 Ajustar</button>
+      <div class="pin"><div class="dot"></div></div>
+      <div class="coords" id="coordsTxt">Tu ubicación: Guadalajara y alrededores</div>
+    </div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="pronto" style="margin-top:4px"><div class="t">Pronto en tu ciudad</div><div class="s">Los servicios todavía no están disponibles.</div></div>
+      <div id="cardBanner"></div>
+      <div id="svcList"></div>
+      <button type="button" class="btn-ghost" id="btnLogoutUser">Cerrar sesión</button>
+    </div>
+  </div>
+
+  <!-- vista: confirmar pedido -->
+  <div id="user-confirm" class="pad hidden">
+    <div id="cfBody"></div>
+    <label class="f" for="cf-ref">¿Dónde estás? (calle, número, referencias)</label>
+    <textarea class="in" id="cf-ref" placeholder="Ej. Calle Gigantes 123, frente a la farmacia"></textarea>
+    <label class="f" for="cf-car">Tu coche (marca, modelo, color, placas)</label>
+    <input class="in" id="cf-car" type="text" placeholder="Ej. Nissan Versa gris, placas ABC-123" autocomplete="off">
+    <p class="err" id="cfErr"></p>
+    <div style="height:8px"></div>
+    <button type="button" class="btn-amber" id="btnSendReq">Pedir ayuda ahora</button>
+    <button type="button" class="btn-ghost" id="btnBackHome1">← Volver a los servicios</button>
+  </div>
+
+  <!-- vista: mis solicitudes -->
+  <div id="user-requests" class="pad hidden">
+    <h2 class="sec" style="margin-top:4px">Mis solicitudes</h2>
+    <div id="myReqList"></div>
+    <button type="button" class="btn-ghost" id="btnBackHome2">← Volver a los servicios</button>
+  </div>
+
+  <!-- vista: mi tarjeta (para pagar) -->
+  <div id="user-card" class="pad hidden">
+    <h2 class="sec" style="margin-top:4px">💳 Mi tarjeta</h2>
+    <p class="note" style="margin-top:0">El pago de los servicios es <b>solo con tarjeta</b>.
+      Sin tarjeta registrada no puedes pedir servicio.</p>
+    <div id="cardStatus"></div>
+    <div id="cardTestNote"></div>
+    <div id="cardForm">
+      <label class="f" for="cc-name">Nombre en la tarjeta</label>
+      <input class="in" id="cc-name" type="text" placeholder="Ej. Juan Pérez" autocomplete="off">
+      <label class="f" for="cc-num">Número de tarjeta</label>
+      <input class="in" id="cc-num" type="text" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off">
+      <label class="f" for="cc-exp">Vence (MM/AA)</label>
+      <input class="in" id="cc-exp" type="text" inputmode="numeric" placeholder="12/34" autocomplete="off">
+      <label class="f" for="cc-cvc">CVC</label>
+      <input class="in" id="cc-cvc" type="text" inputmode="numeric" placeholder="123" autocomplete="off">
+    </div>
+    <p class="note">Tu tarjeta se procesa con Conekta: el número nunca pasa por esta app, solo se guardan la marca y los últimos 4 dígitos.</p>
+    <p class="err" id="cardErr"></p>
+    <p class="ok" id="cardOk"></p>
+    <div style="height:8px"></div>
+    <button type="button" class="btn-amber" id="btnSaveCard">Guardar mi tarjeta</button>
+    <button type="button" class="btn-ghost hidden" id="btnRemoveCard">Quitar mi tarjeta</button>
+    <button type="button" class="btn-ghost" id="btnBackHome3">← Volver a los servicios</button>
+  </div>
+</section>
+
+<script>
+"use strict";
+/* ============ datos (los servicios viven en el servidor) ============ */
+var SERVICES = [
+  { id:"corriente", name:"Paso de corriente", desc:"Si tu batería se descargó", price:250, img:"icono-corriente.webp" },
+  { id:"llanta", name:"Cambio de llanta", desc:"Ponchadura o llanta dañada", price:500, img:"icono-llanta.webp" },
+  { id:"compania", name:"Asistencia de compañía", desc:"Acompañamiento mientras esperas", price:350, img:"icono-compania.webp" },
+  { id:"grua", name:"Grúa", desc:"Traslado de tu vehículo", price:1000, img:"icono-grua.webp" },
+  { id:"gasolina", name:"Gasolina", desc:"Te la llevamos si te quedaste sin combustible", price:250, img:"icono-gasolina.webp",
+    note:"Más el costo de la gasolina según los litros, al precio de la gasolinera." },
+  { id:"mecanica", name:"Mecánica básica", desc:"Visita y revisión de tu coche en el lugar", price:450, img:"icono-mecanica.webp",
+    note:"Una reparación mayor se cotiza en el lugar." },
+  { id:"apertura", name:"Apertura de puerta", desc:"Cuando las llaves se quedan adentro", price:350, img:"" }
+];
+var STATUS = { pendiente:"Buscando proveedor", aceptada:"Proveedor asignado",
+  en_camino:"Proveedor en camino", completada:"Completado", cancelada:"Cancelada" };
+var SES_KEY = "helpsession_usuario_v1";
+
+function money(n){ return "$" + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function normPhone(p){ return (p||"").replace(/\D/g,""); }
+function esc(s){ return (s||"").replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+var liveServices = null;   /* servicios prendidos según el servidor (panel del dueño) */
+function svcById(id){ var list = liveServices || SERVICES;
+  for(var i=0;i<list.length;i++) if(list[i].id===id) return list[i];
+  for(var j=0;j<SERVICES.length;j++) if(SERVICES[j].id===id) return SERVICES[j];
+  return null; }
+function $(id){ return document.getElementById(id); }
+
+/* ============ sesión y API (el servidor compartido reparte) ============ */
+var session = null;   /* { token, role, phone } — solo esto guarda el aparato */
+var account = null;   /* la cuenta según el servidor */
+function getStoredSession(){ try{ return JSON.parse(localStorage.getItem(SES_KEY)); }catch(e){ return null; } }
+function setStoredSession(s){ try{ if(s) localStorage.setItem(SES_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SES_KEY); }catch(e){} }
+function api(method, path, body){
+  var opts = { method: method, headers: {} };
+  if(session && session.token) opts.headers["Authorization"] = "Bearer " + session.token;
+  if(body){ opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  return fetch(path, opts).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      if(!r.ok) throw new Error(j.error || "Algo salió mal. Intenta de nuevo.");
+      return j;
+    });
+  }).catch(function(e){
+    if(e && e.message && e.message !== "Failed to fetch") throw e;
+    throw new Error("Sin conexión con el servidor. Revisa tu internet.");
+  });
+}
+function saveSession(token, role, phone){
+  session = { token: token, role: role, phone: phone };
+  setStoredSession(session);
+}
+
+/* ============ arranque ============ */
+var role = "user";
+document.addEventListener("DOMContentLoaded", function(){
+  renderServices();
+  loadServices();
+  wire();
+  var stored = getStoredSession();
+  if(stored && stored.token){
+    session = stored;
+    api("GET", "/api/me").then(function(j){
+      /* El rol de esta entrada es FIJO (usuario): una sesión de otro
+         rol guardada en este aparato no sirve aquí y se descarta. */
+      if(j.account.role !== "user"){ session = null; setStoredSession(null); show("screen-auth"); return; }
+      account = j.account; enterPanel();
+    }).catch(function(){ session = null; setStoredSession(null); show("screen-auth"); });
+  } else show("screen-auth");
+});
+function show(id){ ["screen-auth","screen-user"].forEach(function(x){
+  $(x).classList.toggle("hidden", x!==id); }); window.scrollTo(0,0); }
+
+/* ============ inicio / registro (rol FIJO: usuario) ============ */
+function wire(){
+  /* Movimiento secreto del dueño (orden 2026-12-26): tocar el logo
+     de la pantalla principal 5 veces seguidas rápido (máximo ~2 s
+     entre toques) abre el panel de administrador. Sin enlace, sin
+     texto y sin ninguna pista visible en la app. */
+  var taps = 0, lastTap = 0;
+  $("brandMain").onclick = function(){
+    var now = Date.now();
+    taps = (now - lastTap <= 2000) ? taps + 1 : 1;
+    lastTap = now;
+    if(taps >= 5){ taps = 0; location.href = "/admin.html"; }
+  };
+  $("btnShowLogin").onclick = function(){ $("loginBox").classList.toggle("hidden"); };
+  $("regToggle").onclick = function(){ var b=$("regBox");
+    b.classList.toggle("hidden"); $("regToggle").classList.toggle("closed", b.classList.contains("hidden")); };
+  $("btnLogin").onclick = doLogin;
+  $("btnRegister").onclick = doRegister;
+  $("btnMyReqs").onclick = function(){ userView("user-requests"); renderMyRequests(); };
+  $("btnMyCard").onclick = function(){ userView("user-card"); renderCardView(); };
+  $("btnSaveCard").onclick = saveCard;
+  $("btnRemoveCard").onclick = removeCard;
+  $("btnBackHome1").onclick = function(){ userView("user-home"); };
+  $("btnBackHome2").onclick = function(){ userView("user-home"); };
+  $("btnBackHome3").onclick = function(){ userView("user-home"); renderCardBanner(); };
+  $("btnAdjust").onclick = adjustLocation;
+  $("btnSendReq").onclick = sendRequest;
+  $("btnLogoutUser").onclick = logout;
+}
+function doLogin(){
+  var phone = normPhone($("li-phone").value);
+  $("loginErr").textContent = "";
+  api("POST", "/api/login", { role: role, phone: phone }).then(function(j){
+    account = j.account; saveSession(j.token, role, phone); enterPanel();
+  }).catch(function(e){ $("loginErr").textContent = e.message; });
+}
+function doRegister(){
+  var name = $("rg-name").value.trim(), phone = normPhone($("rg-phone").value);
+  if(name.length < 2){ $("regErr").textContent = "Escribe tu nombre."; return; }
+  if(phone.length < 8){ $("regErr").textContent = "Escribe un teléfono válido."; return; }
+  var body = { role: role, name: name, phone: phone };
+  $("regErr").textContent = "";
+  api("POST", "/api/register", body).then(function(j){
+    account = j.account; saveSession(j.token, role, phone); enterPanel();
+  }).catch(function(e){ $("regErr").textContent = e.message; });
+}
+function logout(){
+  var done = function(){ setStoredSession(null); location.reload(); };
+  if(session) api("POST", "/api/logout").then(done).catch(done); else done();
+}
+function enterPanel(){
+  if(!account) return;
+  loadPayConfig();
+  show("screen-user"); userView("user-home"); renderCardBanner(); startUserWatch();
+}
+function userView(id){ ["user-home","user-confirm","user-requests","user-card"].forEach(function(x){
+  $(x).classList.toggle("hidden", x!==id); }); window.scrollTo(0,0); }
+
+/* ============ usuario: servicios y pedido ============ */
+var pendingSvc = null, myCoords = null;
+function renderServices(){
+  var list = liveServices || SERVICES;
+  var html = "";
+  list.forEach(function(s){
+    html += '<button type="button" class="svc" data-svc="'+s.id+'">'
+      + '<span class="ic">' + (s.img ? '<img src="'+s.img+'" alt="">'
+        : '<svg width="34" height="34" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5" fill="none" stroke="#f5a400" stroke-width="2.2"/><path d="M11.5 11.5 L20 3 M16.5 6.5 l3 3 M14 9 l2.5 2.5" stroke="#111" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>')
+      + '</span><span class="tx"><span class="nm">'+s.name+'</span>'
+      + '<span class="ds" style="display:block">'+s.desc+'</span>'
+      + (s.note ? '<span class="nt" style="display:block">'+s.note+'</span>' : '')
+      + '</span><span class="pr"><span class="d">$</span>'+money(s.price).slice(1)+'</span></button>';
+  });
+  $("svcList").innerHTML = html;
+  var btns = document.querySelectorAll(".svc");
+  for(var i=0;i<btns.length;i++) btns[i].onclick = function(){ openConfirm(this.getAttribute("data-svc")); };
+}
+/* Los servicios prendidos, sus nombres y precios vienen del servidor:
+   el dueño los cambia en su panel y aquí se ven al momento. Los que
+   apaga simplemente no aparecen. */
+function loadServices(){
+  fetch("/api/services").then(function(r){ return r.json(); }).then(function(j){
+    if(!j.services || !j.services.length) return;
+    liveServices = j.services.map(function(s){
+      var pres = null;
+      for(var i=0;i<SERVICES.length;i++) if(SERVICES[i].id===s.id) pres = SERVICES[i];
+      return { id: s.id, name: s.name, price: s.price,
+        desc: (pres && pres.desc) || s.descr || "",
+        img: (pres && pres.img) || "",
+        note: (pres && pres.note) || "" };
+    });
+    renderServices();
+  }).catch(function(){});
+}
+function adjustLocation(){
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(function(p){
+      myCoords = { lat:p.coords.latitude, lng:p.coords.longitude };
+      $("coordsTxt").textContent = "Tu ubicación: " + myCoords.lat.toFixed(5) + ", " + myCoords.lng.toFixed(5);
+    }, function(){ $("coordsTxt").textContent = "Sin señal de GPS: escribe tu referencia al confirmar el pedido."; },
+    { timeout:8000 });
+  } else { $("coordsTxt").textContent = "Este aparato no dio ubicación: escribe tu referencia al confirmar el pedido."; }
+}
+function openConfirm(id){ pendingSvc = svcById(id); if(!pendingSvc) return;
+  if(account && !account.card){ userView("user-card"); renderCardView();
+    $("cardErr").textContent = "Primero registra tu tarjeta: el pago es solo con tarjeta."; return; }
+  $("cfBody").innerHTML = '<p class="note" style="margin-top:0">Vas a pedir:</p>'
+    + '<div style="font-size:24px;font-weight:800">'+pendingSvc.name+'</div>'
+    + '<div class="big-price"><span class="d">$</span>'+money(pendingSvc.price).slice(1)+'</div>'
+    + (pendingSvc.note ? '<p class="note">'+pendingSvc.note+'</p>' : '')
+    + '<p class="note">Precio base. El precio final se confirma al asignar a tu proveedor.</p>';
+  $("cfErr").textContent = "";
+  userView("user-confirm");
+}
+function sendRequest(){
+  var ref = $("cf-ref").value.trim();
+  if(ref.length < 5){ $("cfErr").textContent = "Escribe dónde estás, con una referencia."; return; }
+  if(!pendingSvc || !session) return;
+  $("cfErr").textContent = "";
+  api("POST", "/api/requests", { svc: pendingSvc.id, ref: ref,
+    car: $("cf-car").value.trim(), coords: myCoords }).then(function(){
+    userView("user-requests"); renderMyRequests();
+  }).catch(function(e){ $("cfErr").textContent = e.message; });
+}
+function reqCard(r, mine){
+  var s = svcById(r.svc);
+  return '<div class="req"><div class="r1"><span class="nm">'+(s?s.name:r.svc)+'</span>'
+    + '<span class="st '+r.status+'">'+STATUS[r.status]+'</span></div>'
+    + '<div class="meta">'+money(r.price)+' · '+new Date(r.ts).toLocaleString("es-MX")+'<br>'
+    + '📍 '+esc(r.ref) + (r.car ? '<br>🚗 '+esc(r.car) : '')
+    + (mine && r.provName ? '<br>Proveedor: '+esc(r.provName) : '')
+    + (r.payment ? '<br>💳 Pago con tarjeta: '+(r.payment==="preparado_simulado" ? 'preparado' : esc(r.payment)) : '')
+    + (!mine ? '<br>Cliente: '+esc(r.userName)+' · '+esc(r.userPhone) : '')
+    + '</div></div>';
+}
+function renderMyRequests(){
+  if(!session) return;
+  api("GET", "/api/requests/mine").then(function(j){
+    var mine = j.requests;
+    $("myReqList").innerHTML = mine.length ? mine.map(function(r){
+      var card = reqCard(r, true);
+      if(r.status==="pendiente") card = card.replace("</div></div>",
+        '<div class="acts"><button type="button" class="b-soft" data-cancel="'+r.id+'">Cancelar solicitud</button></div></div></div>');
+      return card; }).join("") : '<p class="empty">Todavía no pides ningún servicio. Cuando pidas ayuda, aquí verás cómo va.</p>';
+    var cs = document.querySelectorAll("[data-cancel]");
+    for(var i=0;i<cs.length;i++) cs[i].onclick = function(){
+      var id = this.getAttribute("data-cancel");
+      api("POST", "/api/requests/" + id + "/cancel").then(renderMyRequests).catch(renderMyRequests);
+    };
+  }).catch(function(){ /* sin conexión: se reintenta solo con el vigilante */ });
+}
+var userTimer = null;
+function startUserWatch(){ if(userTimer) return;
+  userTimer = setInterval(function(){ if(!$("user-requests").classList.contains("hidden")) renderMyRequests(); }, 4000); }
+
+/* ============ tarjetas / pagos (Conekta; solo tarjeta, sin efectivo) ============ */
+var payConfig = { mode:"simulado", publicKey:"" };
+var conektaReady = false;
+function loadPayConfig(){
+  api("GET", "/api/payments/config").then(function(j){
+    payConfig = j;
+    if(payConfig.mode !== "simulado" && payConfig.publicKey) setupConekta();
+    renderCardBanner();
+    if(account && !$("user-card").classList.contains("hidden")) renderCardView();
+  }).catch(function(){});
+}
+/* Conekta.js tokeniza la tarjeta EN EL APARATO con la llave pública:
+   al servidor solo viaja el token, nunca el número de la tarjeta. */
+function setupConekta(){
+  if(window.Conekta){ try{ Conekta.setPublicKey(payConfig.publicKey);
+    Conekta.setLanguage("es"); conektaReady = true; }catch(e){} return; }
+  var s = document.createElement("script");
+  s.src = "https://cdn.conekta.io/js/latest/conekta.js";
+  s.onload = function(){
+    try{ Conekta.setPublicKey(payConfig.publicKey);
+      Conekta.setLanguage("es"); conektaReady = true; }catch(e){}
+  };
+  document.head.appendChild(s);
+}
+function renderCardBanner(){
+  var box = $("cardBanner"); if(!box || !account) return;
+  if(account.card){
+    box.innerHTML = '<div class="paybanner good">💳 Pagas con tu tarjeta '
+      + esc(account.card.brand) + ' ···· ' + esc(account.card.last4)
+      + '<br><button type="button" class="btn-outline" id="bbCard">Cambiar mi tarjeta</button></div>';
+  } else {
+    box.innerHTML = '<div class="paybanner warn"><b>⚠️ Todavía no tienes tarjeta.</b>'
+      + ' El pago es solo con tarjeta: regístrala para poder pedir servicio.'
+      + '<br><button type="button" class="btn-black" id="bbCard">Registrar mi tarjeta</button></div>';
+  }
+  $("bbCard").onclick = function(){ userView("user-card"); renderCardView(); };
+}
+function renderCardView(){
+  $("cardErr").textContent = ""; $("cardOk").textContent = "";
+  $("cardTestNote").innerHTML = payConfig.mode === "simulado"
+    ? '<div class="testnote"><b>Modo de prueba:</b> usa la tarjeta 4242 4242 4242 4242, '
+      + 'cualquier fecha futura y cualquier CVC. No se guarda el número: solo la marca y los últimos 4 dígitos.</div>' : '';
+  if(account && account.card){
+    $("cardStatus").innerHTML = '<div class="paybanner good">Tu tarjeta actual: '
+      + esc(account.card.brand) + ' ···· ' + esc(account.card.last4) + '</div>';
+    $("btnRemoveCard").classList.remove("hidden");
+    $("btnSaveCard").textContent = "Cambiar mi tarjeta";
+  } else {
+    $("cardStatus").innerHTML = '<div class="paybanner warn">Aún no registras tu tarjeta.</div>';
+    $("btnRemoveCard").classList.add("hidden");
+    $("btnSaveCard").textContent = "Guardar mi tarjeta";
+  }
+}
+function saveCard(){
+  $("cardErr").textContent = ""; $("cardOk").textContent = "";
+  var done = function(j){ account = j.account; renderCardView(); renderCardBanner();
+    $("cardOk").textContent = "Tarjeta guardada. Ya puedes pedir servicio."; };
+  var num = $("cc-num").value.replace(/\D/g,"");
+  if(num.length < 15){ $("cardErr").textContent = "Escribe el número completo de la tarjeta."; return; }
+  if(payConfig.mode !== "simulado"){
+    if(!conektaReady){ $("cardErr").textContent = "El procesador de pagos no cargó. Revisa tu internet e intenta de nuevo."; return; }
+    var name = $("cc-name").value.trim();
+    if(name.length < 3){ $("cardErr").textContent = "Escribe el nombre como viene en la tarjeta."; return; }
+    var expParts = $("cc-exp").value.replace(/\D/g,"");
+    if(expParts.length !== 4){ $("cardErr").textContent = "Escribe la fecha de vencimiento como MM/AA."; return; }
+    var cvc = $("cc-cvc").value.replace(/\D/g,"");
+    if(cvc.length < 3){ $("cardErr").textContent = "Escribe el CVC de tu tarjeta."; return; }
+    var tokenParams = { card: { number: num, name: name,
+      exp_month: expParts.slice(0,2), exp_year: "20" + expParts.slice(2,4), cvc: cvc } };
+    Conekta.Token.create(tokenParams, function(tok){
+      api("POST", "/api/user/card", { token: tok.id })
+        .then(done).catch(function(e){ $("cardErr").textContent = e.message; });
+    }, function(err){
+      $("cardErr").textContent = (err && err.message_to_purchaser) || "Tu tarjeta no pasó la revisión. Revisa los datos.";
+    });
+    return;
+  }
+  api("POST", "/api/user/card", { number: num, exp: $("cc-exp").value, cvc: $("cc-cvc").value })
+    .then(done).catch(function(e){ $("cardErr").textContent = e.message; });
+}
+function removeCard(){
+  api("DELETE", "/api/user/card").then(function(j){
+    account = j.account; renderCardView(); renderCardBanner();
+  }).catch(function(e){ $("cardErr").textContent = e.message; });
+}
+
+</script>
+</body>
+</html>
