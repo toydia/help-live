@@ -156,7 +156,6 @@
   .paybanner.warn{ background:#fdeec9; color:#7a5200; }
   .paybanner.good{ background:#d7f3e0; color:#166534; }
   .paybanner button{ margin-top:10px; }
-  .stripebox{ background:#fff; border:2px solid #ddd; border-radius:12px; padding:15px 14px; }
   .testnote{ background:#eef2ff; color:#3730a3; border-radius:12px; padding:11px 13px;
     font-size:14.5px; line-height:1.45; margin-bottom:14px; }
 </style>
@@ -289,11 +288,9 @@
       Sin tarjeta registrada no puedes pedir servicio.</p>
     <div id="cardStatus"></div>
     <div id="cardTestNote"></div>
-    <div id="stripeCardBox" class="hidden">
-      <label class="f">Datos de tu tarjeta</label>
-      <div class="stripebox" id="stripe-card-el"></div>
-    </div>
-    <div id="simCardForm">
+    <div id="cardForm">
+      <label class="f" for="cc-name">Nombre en la tarjeta</label>
+      <input class="in" id="cc-name" type="text" placeholder="Ej. Juan Pérez" autocomplete="off">
       <label class="f" for="cc-num">Número de tarjeta</label>
       <input class="in" id="cc-num" type="text" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off">
       <label class="f" for="cc-exp">Vence (MM/AA)</label>
@@ -301,6 +298,7 @@
       <label class="f" for="cc-cvc">CVC</label>
       <input class="in" id="cc-cvc" type="text" inputmode="numeric" placeholder="123" autocomplete="off">
     </div>
+    <p class="note">Tu tarjeta se procesa con Conekta: el número nunca pasa por esta app, solo se guardan la marca y los últimos 4 dígitos.</p>
     <p class="err" id="cardErr"></p>
     <p class="ok" id="cardOk"></p>
     <div style="height:8px"></div>
@@ -325,8 +323,8 @@
       <div><div class="t">Disponible</div><div class="s">Recibir solicitudes de auxilio</div></div>
       <button type="button" class="pill on" id="availPill" aria-label="Disponibilidad"></button>
     </div>
-    <h2 class="sec">💳 Mi tarjeta para recibir pagos</h2>
-    <div id="payoutBox"></div>
+    <h2 class="sec">💰 Lo que has ganado</h2>
+    <div id="earningsBox"></div>
     <h2 class="sec">Solicitudes nuevas</h2>
     <div id="newReqList"></div>
     <h2 class="sec">Mis servicios</h2>
@@ -476,8 +474,7 @@ function enterPanel(){
   else { show("screen-prov");
     $("provHello").textContent = "Hola, " + account.name + " · " + (svcById(account.service)?svcById(account.service).name:"") + (account.zone?(" · "+account.zone):"");
     $("availPill").classList.toggle("on", !!account.available);
-    api("GET", "/api/provider/payout/status").then(function(j){ account = j.account; renderPayout(); renderProvider(); })
-      .catch(function(){ renderPayout(); renderProvider(); });
+    renderEarnings(); renderProvider();
     startProvWatch(); }
 }
 function userView(id){ ["user-home","user-confirm","user-requests","user-card"].forEach(function(x){
@@ -559,7 +556,7 @@ function reqCard(r, mine){
     + '<div class="meta">'+money(r.price)+' · '+new Date(r.ts).toLocaleString("es-MX")+'<br>'
     + '📍 '+esc(r.ref) + (r.car ? '<br>🚗 '+esc(r.car) : '')
     + (mine && r.provName ? '<br>Proveedor: '+esc(r.provName) : '')
-    + (r.payment ? '<br>💳 Pago con tarjeta: '+(r.payment==="preparado"||r.payment==="preparado_simulado" ? 'preparado' : esc(r.payment)) : '')
+    + (r.payment ? '<br>💳 Pago con tarjeta: '+(r.payment==="preparado_simulado" ? 'preparado' : esc(r.payment)) : '')
     + (!mine ? '<br>Cliente: '+esc(r.userName)+' · '+esc(r.userPhone) : '')
     + '</div></div>';
 }
@@ -583,31 +580,27 @@ var userTimer = null;
 function startUserWatch(){ if(userTimer) return;
   userTimer = setInterval(function(){ if(!$("user-requests").classList.contains("hidden")) renderMyRequests(); }, 4000); }
 
-/* ============ tarjetas / pagos (Stripe; solo tarjeta, sin efectivo) ============ */
-var payConfig = { mode:"simulado", publishableKey:"" };
-var stripeObj = null, stripeCardEl = null;
+/* ============ tarjetas / pagos (Conekta; solo tarjeta, sin efectivo) ============ */
+var payConfig = { mode:"simulado", publicKey:"" };
+var conektaReady = false;
 function loadPayConfig(){
   api("GET", "/api/payments/config").then(function(j){
     payConfig = j;
-    if(payConfig.mode !== "simulado" && payConfig.publishableKey) setupStripe();
-    renderCardBanner(); if(account && account.role==="prov") renderPayout();
+    if(payConfig.mode !== "simulado" && payConfig.publicKey) setupConekta();
+    renderCardBanner(); if(account && account.role==="prov") renderEarnings();
     if(account && account.role==="user" && !$("user-card").classList.contains("hidden")) renderCardView();
   }).catch(function(){});
 }
-function setupStripe(){
-  if(stripeObj) return;
+/* Conekta.js tokeniza la tarjeta EN EL APARATO con la llave pública:
+   al servidor solo viaja el token, nunca el número de la tarjeta. */
+function setupConekta(){
+  if(window.Conekta){ try{ Conekta.setPublicKey(payConfig.publicKey);
+    Conekta.setLanguage("es"); conektaReady = true; }catch(e){} return; }
   var s = document.createElement("script");
-  s.src = "https://js.stripe.com/v3/";
+  s.src = "https://cdn.conekta.io/js/latest/conekta.js";
   s.onload = function(){
-    try{
-      stripeObj = Stripe(payConfig.publishableKey);
-      var els = stripeObj.elements();
-      stripeCardEl = els.create("card", { hidePostalCode:true,
-        style:{ base:{ fontSize:"18px" } } });
-      stripeCardEl.mount("#stripe-card-el");
-      $("stripeCardBox").classList.remove("hidden");
-      $("simCardForm").classList.add("hidden");
-    }catch(e){}
+    try{ Conekta.setPublicKey(payConfig.publicKey);
+      Conekta.setLanguage("es"); conektaReady = true; }catch(e){}
   };
   document.head.appendChild(s);
 }
@@ -639,26 +632,31 @@ function renderCardView(){
     $("btnRemoveCard").classList.add("hidden");
     $("btnSaveCard").textContent = "Guardar mi tarjeta";
   }
-  if(payConfig.mode !== "simulado" && payConfig.publishableKey){
-    $("stripeCardBox").classList.remove("hidden");
-    $("simCardForm").classList.add("hidden");
-    if(!stripeObj) setupStripe();
-  }
 }
 function saveCard(){
   $("cardErr").textContent = ""; $("cardOk").textContent = "";
   var done = function(j){ account = j.account; renderCardView(); renderCardBanner();
     $("cardOk").textContent = "Tarjeta guardada. Ya puedes pedir servicio."; };
-  if(payConfig.mode !== "simulado" && stripeObj && stripeCardEl){
-    stripeObj.createPaymentMethod({ type:"card", card: stripeCardEl }).then(function(res){
-      if(res.error){ $("cardErr").textContent = res.error.message; return; }
-      api("POST", "/api/user/card", { paymentMethod: res.paymentMethod.id })
+  var num = $("cc-num").value.replace(/\D/g,"");
+  if(num.length < 15){ $("cardErr").textContent = "Escribe el número completo de la tarjeta."; return; }
+  if(payConfig.mode !== "simulado"){
+    if(!conektaReady){ $("cardErr").textContent = "El procesador de pagos no cargó. Revisa tu internet e intenta de nuevo."; return; }
+    var name = $("cc-name").value.trim();
+    if(name.length < 3){ $("cardErr").textContent = "Escribe el nombre como viene en la tarjeta."; return; }
+    var expParts = $("cc-exp").value.replace(/\D/g,"");
+    if(expParts.length !== 4){ $("cardErr").textContent = "Escribe la fecha de vencimiento como MM/AA."; return; }
+    var cvc = $("cc-cvc").value.replace(/\D/g,"");
+    if(cvc.length < 3){ $("cardErr").textContent = "Escribe el CVC de tu tarjeta."; return; }
+    var tokenParams = { card: { number: num, name: name,
+      exp_month: expParts.slice(0,2), exp_year: "20" + expParts.slice(2,4), cvc: cvc } };
+    Conekta.Token.create(tokenParams, function(tok){
+      api("POST", "/api/user/card", { token: tok.id })
         .then(done).catch(function(e){ $("cardErr").textContent = e.message; });
+    }, function(err){
+      $("cardErr").textContent = (err && err.message_to_purchaser) || "Tu tarjeta no pasó la revisión. Revisa los datos.";
     });
     return;
   }
-  var num = $("cc-num").value.replace(/\D/g,"");
-  if(num.length < 15){ $("cardErr").textContent = "Escribe el número completo de la tarjeta."; return; }
   api("POST", "/api/user/card", { number: num, exp: $("cc-exp").value, cvc: $("cc-cvc").value })
     .then(done).catch(function(e){ $("cardErr").textContent = e.message; });
 }
@@ -669,44 +667,16 @@ function removeCard(){
 }
 
 /* ============ proveedor ============ */
-function renderPayout(){
-  var box = $("payoutBox"); if(!box || !account) return;
-  if(account.payoutReady){
-    box.innerHTML = '<div class="paybanner good">✅ Recibes tus pagos en: '
-      + esc((account.payout && account.payout.brand) || "Stripe") + ' ···· '
-      + esc((account.payout && account.payout.last4) || "") + '</div>';
-    return;
-  }
-  var html = '<div class="paybanner warn"><b>⚠️ Aún no registras dónde recibir pagos.</b>'
-    + ' Sin tu tarjeta para recibir pagos no puedes aceptar servicios.</div>';
-  if(payConfig.mode === "simulado"){
-    html += '<div class="testnote"><b>Modo de prueba:</b> usa la tarjeta 4242 4242 4242 4242. '
-      + 'No se guarda el número: solo la marca y los últimos 4 dígitos.</div>'
-      + '<label class="f" for="pc-num">Número de tu tarjeta para recibir</label>'
-      + '<input class="in" id="pc-num" type="text" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off">'
-      + '<p class="err" id="payoutErr"></p><div style="height:8px"></div>'
-      + '<button type="button" class="btn-amber" id="btnSavePayout">Guardar mi tarjeta para recibir</button>';
-  } else {
-    html += '<p class="err" id="payoutErr"></p>'
-      + '<button type="button" class="btn-amber" id="btnSavePayout">Registrar dónde recibir pagos (Stripe)</button>'
-      + '<p class="note">Stripe te pedirá tus datos y tu tarjeta o cuenta bancaria en su página segura.</p>';
-  }
-  box.innerHTML = html;
-  $("btnSavePayout").onclick = savePayout;
-}
-function savePayout(){
-  var err = $("payoutErr"); if(err) err.textContent = "";
-  if(payConfig.mode === "simulado"){
-    var num = $("pc-num").value.replace(/\D/g,"");
-    if(num.length < 15){ if(err) err.textContent = "Escribe el número completo de la tarjeta."; return; }
-    api("POST", "/api/provider/payout", { number: num }).then(function(j){
-      account = j.account; renderPayout(); renderProvider();
-    }).catch(function(e){ if(err) err.textContent = e.message; });
-    return;
-  }
-  api("POST", "/api/provider/payout", {}).then(function(j){
-    if(j.url) location.href = j.url;
-  }).catch(function(e){ if(err) err.textContent = e.message; });
+/* El proveedor no se registra en ningún procesador: el cobro cae en
+   la cuenta única de Help y aquí se le muestra lo que lleva ganado
+   (la suma de sus servicios completados, según el servidor). */
+function renderEarnings(){
+  var box = $("earningsBox"); if(!box || !account) return;
+  var e = account.earnings || { total: 0, jobs: 0 };
+  box.innerHTML = '<div class="paybanner good">💰 Has ganado <b>' + money(e.total)
+    + '</b> en ' + e.jobs + (e.jobs === 1 ? ' servicio completado' : ' servicios completados')
+    + '.<br><span style="font-size:14.5px">El cobro de cada servicio cae en la cuenta de Help; '
+    + 'esta es la cuenta de lo que se te debe.</span></div>';
 }
 var knownPending = null, provTimer = null;
 function toggleAvail(){
@@ -718,14 +688,13 @@ function toggleAvail(){
 }
 function renderProvider(){
   if(!session) return;
+  /* La cuenta se refresca también: trae lo ganado al día. */
+  api("GET", "/api/me").then(function(j){ account = j.account; renderEarnings(); }).catch(function(){});
   Promise.all([ api("GET", "/api/provider/available"), api("GET", "/api/provider/mine") ])
   .then(function(res){
     var news = res[0].requests;
-    var canAccept = !!(account && account.payoutReady);
     $("newReqList").innerHTML = news.length ? news.map(function(r){
-      var btn = canAccept
-        ? '<div class="acts"><button type="button" class="b-acc" data-accept="'+r.id+'">Aceptar servicio</button></div>'
-        : '<div class="acts"><button type="button" class="b-soft" disabled>Registra tu tarjeta para recibir pagos para poder aceptar</button></div>';
+      var btn = '<div class="acts"><button type="button" class="b-acc" data-accept="'+r.id+'">Aceptar servicio</button></div>';
       return reqCard(r,false).replace("</div></div>", btn + '</div></div>');
     }).join("") : '<p class="empty">No hay solicitudes nuevas por ahora.</p>';
     var mine = res[1].requests.filter(function(r){ return r.status!=="completada" && r.status!=="cancelada"; });
