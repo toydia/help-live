@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS requests(
 CREATE TABLE IF NOT EXISTS payments(
   id TEXT PRIMARY KEY, requestId TEXT NOT NULL, amount INTEGER NOT NULL,
   currency TEXT NOT NULL DEFAULT 'mxn', status TEXT NOT NULL,
-  stripePaymentIntent TEXT, userPhone TEXT NOT NULL,
+  conektaOrder TEXT, userPhone TEXT NOT NULL,
   provPhone TEXT, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS services(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
@@ -73,17 +73,16 @@ if (!db.prepare("SELECT id FROM services LIMIT 1").get()) {
     "INSERT INTO services(id,name,price,active,sort,ts) VALUES(?,?,?,?,?,?)");
   seed.forEach((s, i) => insSvc.run(s[0], s[1], s[2], s[3], i, Date.now()));
 }
-/* Columnas de tarjetas (solo REFERENCIAS de Stripe: jamás números de
-   tarjeta en esta base). ALTER envuelto por si la columna ya existe. */
+/* Columnas de tarjetas (solo REFERENCIAS de Conekta: jamás números de
+   tarjeta en esta base). ALTER envuelto por si la columna ya existe.
+   Las columnas viejas de Stripe (stripeCustomer, cardMethod,
+   stripeAccount, payout…) quedan en las bases ya creadas pero el
+   código ya no las lee ni las escribe. */
 for (const sql of [
-  "ALTER TABLE users ADD COLUMN stripeCustomer TEXT",
+  "ALTER TABLE users ADD COLUMN conektaCustomer TEXT",
   "ALTER TABLE users ADD COLUMN cardBrand TEXT",
   "ALTER TABLE users ADD COLUMN cardLast4 TEXT",
-  "ALTER TABLE users ADD COLUMN cardMethod TEXT",
-  "ALTER TABLE providers ADD COLUMN stripeAccount TEXT",
-  "ALTER TABLE providers ADD COLUMN payoutBrand TEXT",
-  "ALTER TABLE providers ADD COLUMN payoutLast4 TEXT",
-  "ALTER TABLE providers ADD COLUMN payoutReady INTEGER NOT NULL DEFAULT 0"
+  "ALTER TABLE payments ADD COLUMN conektaOrder TEXT"
 ]) { try { db.exec(sql); } catch (e) { /* ya existe */ } }
 
 /* Los servicios y precios viven en la tabla services (los cambia el
@@ -97,44 +96,99 @@ function svcOut(s) {
     price: s.price, active: !!s.active };
 }
 
-/* ================= TARJETAS / STRIPE =================
+/* ================= TARJETAS / CONEKTA =================
    El pago es SOLO con tarjeta (sin efectivo, por orden del usuario).
-   Las tarjetas se tokenizan con Stripe: aquí solo guardamos referencias
-   (customer id, método de pago, marca y últimos 4 dígitos).
-   Llaves por variables de entorno: STRIPE_SECRET_KEY y
-   STRIPE_PUBLISHABLE_KEY (de PRUEBA, sk_test_/pk_test_).
-   SIN llaves => MODO SIMULADO: se aceptan solo tarjetas de prueba de
-   Stripe (4242…) y solo se guarda marca + últimos 4; ningún cargo real
-   se intenta y los cargos quedan «preparados» en la tabla payments. */
-const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY || "";
-const STRIPE_PUBLISHABLE = process.env.STRIPE_PUBLISHABLE_KEY || "";
-const STRIPE_MODE = STRIPE_SECRET.startsWith("sk_test_") ? "stripe_test"
-  : STRIPE_SECRET.startsWith("sk_live_") ? "stripe_live" : "simulado";
+   Decisión del dueño (2026-12-27): UNA SOLA CUENTA, la suya. Todos
+   los cobros caen en su cuenta de Conekta; los proveedores NO se
+   registran en ningún procesador de pagos — lo que gana cada uno se
+   lleva en esta base (sus solicitudes completadas) y se le muestra
+   en su pantalla.
+   La tarjeta del cliente se tokeniza en SU aparato con Conekta.js y
+   la llave PÚBLICA: al servidor solo llega el token. Aquí se crea o
+   se actualiza el Customer de Conekta con ese token como fuente de
+   pago y solo se guardan referencias (id del customer, marca y
+   últimos 4 dígitos). JAMÁS números de tarjeta en esta base.
+   Llaves por variables de entorno: CONEKTA_PRIVATE_KEY y
+   CONEKTA_PUBLIC_KEY.
+   SIN llave privada => MODO SIMULADO: se aceptan solo tarjetas de
+   prueba (4242…) y solo se guarda marca + últimos 4; ningún cargo
+   real se intenta y los cargos quedan «preparados» en payments. */
+const CONEKTA_PRIVATE = process.env.CONEKTA_PRIVATE_KEY || "";
+const CONEKTA_PUBLIC = process.env.CONEKTA_PUBLIC_KEY || "";
+const PAY_MODE = CONEKTA_PRIVATE ? "conekta" : "simulado";
 
-function stripeForm(obj, prefix, out) {
-  out = out || new URLSearchParams();
-  for (const [k, v] of Object.entries(obj || {})) {
-    if (v === undefined || v === null) continue;
-    const key = prefix ? prefix + "[" + k + "]" : k;
-    if (typeof v === "object" && !Array.isArray(v)) stripeForm(v, key, out);
-    else if (Array.isArray(v)) v.forEach((item, i) => {
-      if (typeof item === "object") stripeForm(item, key + "[" + i + "]", out);
-      else out.append(key + "[" + i + "]", String(item));
-    });
-    else out.append(key, String(v));
-  }
-  return out;
-}
-async function stripeApi(method, pathStr, params) {
-  const r = await fetch("https://api.stripe.com/v1" + pathStr, {
+/* API de Conekta 2.0.0 por HTTPS directo, sin dependencias: auth
+   básica con la llave privada y la versión en el Accept. */
+async function conektaApi(method, pathStr, bodyObj) {
+  const r = await fetch("https://api.conekta.io" + pathStr, {
     method,
-    headers: { "Authorization": "Bearer " + STRIPE_SECRET,
-      "Content-Type": "application/x-www-form-urlencoded" },
-    body: params ? stripeForm(params).toString() : undefined
+    headers: {
+      "Authorization": "Basic " +
+        Buffer.from(CONEKTA_PRIVATE + ":").toString("base64"),
+      "Accept": "application/vnd.conekta-v2.0.0+json",
+      "Content-Type": "application/json"
+    },
+    body: bodyObj ? JSON.stringify(bodyObj) : undefined
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j.error && j.error.message) || "Stripe no respondió.");
+  if (!r.ok) {
+    const det = (j.details && j.details[0] && j.details[0].message) ||
+      j.message || "Conekta no respondió.";
+    throw new Error(det);
+  }
   return j;
+}
+/* Conekta exige un correo para crear el Customer; la app no pide
+   correos a los clientes, así que se usa uno interno derivado de su
+   teléfono, en el dominio de la propia app. No es un buzón real y
+   Conekta no le manda nada al cliente por ahí. */
+function conektaEmail(phone) {
+  return "cliente-" + phone + "@help-live.onrender.com";
+}
+/* Crea o actualiza el Customer de Conekta del cliente con el token
+   de su tarjeta como fuente de pago. El cliente usa UNA tarjeta: si
+   ya tenía customer, sus fuentes anteriores se borran y queda solo
+   la nueva. Devuelve { customer, brand, last4 } para guardar SOLO
+   esas referencias. */
+async function saveConektaCard(me, tokenId) {
+  const row = db.prepare("SELECT conektaCustomer FROM users WHERE phone=?")
+    .get(me.phone);
+  let customer = row && row.conektaCustomer;
+  let source = null;
+  if (customer) {
+    const cust = await conektaApi("GET",
+      "/customers/" + encodeURIComponent(customer));
+    const previas = (cust.payment_sources && cust.payment_sources.data) || [];
+    for (const s of previas) {
+      try {
+        await conektaApi("DELETE", "/customers/" +
+          encodeURIComponent(customer) + "/payment_sources/" +
+          encodeURIComponent(s.id));
+      } catch (e) { /* si Conekta ya no la tiene, seguimos */ }
+    }
+    source = await conektaApi("POST", "/customers/" +
+      encodeURIComponent(customer) + "/payment_sources",
+      { token_id: tokenId, type: "card" });
+  } else {
+    const cust = await conektaApi("POST", "/customers", {
+      name: me.name, email: conektaEmail(me.phone),
+      payment_sources: [{ token_id: tokenId, type: "card" }] });
+    customer = cust.id;
+    source = cust.payment_sources && cust.payment_sources.data &&
+      cust.payment_sources.data[0];
+  }
+  return { customer,
+    brand: (source && source.brand) || "Tarjeta",
+    last4: (source && source.last4) || "" };
+}
+/* La fuente de pago vigente del customer (la marcada default o la
+   primera): se lee de Conekta al cobrar, sin guardarla aquí. */
+async function conektaSourceId(customer) {
+  const cust = await conektaApi("GET",
+    "/customers/" + encodeURIComponent(customer));
+  const list = (cust.payment_sources && cust.payment_sources.data) || [];
+  const src = list.find(s => s.default) || list[0];
+  return src ? src.id : null;
 }
 function cardBrand(num) {
   if (/^4/.test(num)) return "Visa";
@@ -143,7 +197,7 @@ function cardBrand(num) {
   if (/^6/.test(num)) return "Discover";
   return "Tarjeta";
 }
-/* Valida una tarjeta del MODO SIMULADO: solo números de prueba de Stripe. */
+/* Valida una tarjeta del MODO SIMULADO: solo números de prueba. */
 function simulatedCard(num) {
   const n = (num || "").replace(/\D/g, "");
   const TEST = ["4242424242424242", "5555555555554444", "378282246310005",
@@ -179,19 +233,22 @@ function accountOf(role, phone) {
     return u ? { role, phone: u.phone, name: u.name,
       card: u.cardLast4 ? { brand: u.cardBrand, last4: u.cardLast4 } : null } : null;
   }
-  const p = db.prepare("SELECT phone,name,service,zone,available,payoutBrand,payoutLast4,payoutReady,stripeAccount FROM providers WHERE phone=?").get(phone);
-  return p ? { role, phone: p.phone, name: p.name, service: p.service,
+  const p = db.prepare("SELECT phone,name,service,zone,available FROM providers WHERE phone=?").get(phone);
+  if (!p) return null;
+  /* Lo ganado por el proveedor: la suma de los precios de SUS
+     solicitudes completadas, leída de esta base. El dinero cae en la
+     cuenta única del dueño (Conekta); aquí solo va la cuenta de lo
+     que se le debe a cada proveedor. */
+  const e = db.prepare(`SELECT COALESCE(SUM(price),0) AS total,
+      COUNT(*) AS jobs FROM requests
+      WHERE provPhone=? AND status='completada'`).get(phone);
+  return { role, phone: p.phone, name: p.name, service: p.service,
     zone: p.zone, available: !!p.available,
-    payout: p.payoutLast4 ? { brand: p.payoutBrand, last4: p.payoutLast4 } : null,
-    payoutReady: !!p.payoutReady, payoutOnboarding: !!p.stripeAccount } : null;
+    earnings: { total: e.total, jobs: e.jobs } };
 }
 function userCard(phone) {
-  const u = db.prepare("SELECT stripeCustomer,cardBrand,cardLast4,cardMethod FROM users WHERE phone=?").get(phone);
+  const u = db.prepare("SELECT conektaCustomer,cardBrand,cardLast4 FROM users WHERE phone=?").get(phone);
   return u && u.cardLast4 ? u : null;
-}
-function providerPayout(phone) {
-  const p = db.prepare("SELECT stripeAccount,payoutBrand,payoutLast4,payoutReady FROM providers WHERE phone=?").get(phone);
-  return p && p.payoutReady ? p : null;
 }
 function auth(req) {
   const h = req.headers.authorization || "";
@@ -217,27 +274,44 @@ function reqOut(r) {
     payment: pay ? pay.status : null };
 }
 
-/* Al completarse un servicio se deja el CARGO PREPARADO (no se cobra
-   nada todavía): en modo Stripe se crea un PaymentIntent sin confirmar,
-   con destino al proveedor (Connect); en modo simulado solo se anota. */
+/* Al completarse un servicio se COBRA la tarjeta del cliente a la
+   cuenta única del dueño: en modo Conekta se crea la Orden con cargo
+   a la fuente de pago guardada del cliente y el estado queda según
+   lo que Conekta responda («cobrado» si pagó); en modo simulado el
+   cargo solo se anota como «preparado_simulado». Si el cobro falla,
+   el servicio igual queda completado y el intento queda registrado
+   como «fallido» para que el dueño lo vea. */
 async function prepareCharge(r) {
   const id = "p" + Date.now() + crypto.randomBytes(3).toString("hex");
-  let status = "preparado_simulado", piId = null;
-  if (STRIPE_MODE !== "simulado") {
-    const u = userCard(r.userPhone);
-    const prov = db.prepare("SELECT stripeAccount FROM providers WHERE phone=?").get(r.provPhone);
-    const params = { amount: r.price * 100, currency: "mxn",
-      customer: u ? u.stripeCustomer : undefined,
-      payment_method: u ? u.cardMethod : undefined,
-      confirm: false, metadata: { help_request: r.id } };
-    if (prov && prov.stripeAccount)
-      params.transfer_data = { destination: prov.stripeAccount };
-    const pi = await stripeApi("POST", "/payment_intents", params);
-    piId = pi.id; status = "preparado";
+  let status = "preparado_simulado", orderId = null;
+  if (PAY_MODE !== "simulado") {
+    try {
+      const u = userCard(r.userPhone);
+      if (!u || !u.conektaCustomer)
+        throw new Error("El cliente no tiene tarjeta registrada.");
+      const sourceId = await conektaSourceId(u.conektaCustomer);
+      if (!sourceId)
+        throw new Error("El cliente no tiene fuente de pago en Conekta.");
+      const svc = svcRow(r.svc);
+      const order = await conektaApi("POST", "/orders", {
+        currency: "MXN",
+        customer_info: { customer_id: u.conektaCustomer },
+        line_items: [{ name: (svc && svc.name) || "Servicio Help",
+          unit_price: r.price * 100, quantity: 1 }],
+        charges: [{ payment_method: { type: "card",
+          payment_source_id: sourceId } }],
+        metadata: { help_request: r.id } });
+      orderId = order.id;
+      status = order.payment_status === "paid" ? "cobrado" : "no_cobrado";
+    } catch (e) {
+      console.error("[conekta] Cobro de la solicitud " + r.id +
+        " falló: " + (e && e.message));
+      status = "fallido";
+    }
   }
-  db.prepare(`INSERT INTO payments(id,requestId,amount,currency,status,stripePaymentIntent,userPhone,provPhone,ts)
+  db.prepare(`INSERT INTO payments(id,requestId,amount,currency,status,conektaOrder,userPhone,provPhone,ts)
     VALUES(?,?,?,?,?,?,?,?,?)`)
-    .run(id, r.id, r.price, "mxn", status, piId, r.userPhone, r.provPhone, Date.now());
+    .run(id, r.id, r.price, "mxn", status, orderId, r.userPhone, r.provPhone, Date.now());
 }
 
 /* ================= ADMINISTRADOR (el dueño) =================
@@ -814,112 +888,59 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
-    /* ---------- tarjetas (Stripe; el pago es solo con tarjeta) ---------- */
+    /* ---------- tarjetas (Conekta; el pago es solo con tarjeta) ---------- */
     if (p === "/api/payments/config" && req.method === "GET") {
-      return send(res, 200, { mode: STRIPE_MODE,
-        publishableKey: STRIPE_MODE === "simulado" ? "" : STRIPE_PUBLISHABLE });
+      return send(res, 200, { mode: PAY_MODE,
+        publicKey: PAY_MODE === "simulado" ? "" : CONEKTA_PUBLIC });
     }
-    /* Cliente: registrar / cambiar / quitar su tarjeta para pagar. */
+    /* Cliente: registrar / cambiar / quitar su tarjeta para pagar.
+       En modo Conekta el cliente manda el TOKEN que Conekta.js creó
+       en su aparato con la llave pública; el número de la tarjeta
+       nunca pasa por este servidor. */
     if (p === "/api/user/card" && req.method === "POST") {
       if (me.role !== "user") return fail(res, 403, "Solo los usuarios registran tarjeta para pagar.");
       const b = await readBody(req);
-      if (STRIPE_MODE === "simulado") {
+      if (PAY_MODE === "simulado") {
         const c = simulatedCard(b.number);
-        if (!c) return fail(res, 400, "Modo de prueba: usa una tarjeta de prueba de Stripe (4242 4242 4242 4242).");
-        db.prepare("UPDATE users SET stripeCustomer=?,cardBrand=?,cardLast4=?,cardMethod=? WHERE phone=?")
-          .run("sim_" + me.phone, c.brand, c.last4, "simulado", me.phone);
+        if (!c) return fail(res, 400, "Modo de prueba: usa una tarjeta de prueba (4242 4242 4242 4242).");
+        db.prepare("UPDATE users SET conektaCustomer=?,cardBrand=?,cardLast4=? WHERE phone=?")
+          .run("sim_" + me.phone, c.brand, c.last4, me.phone);
       } else {
-        if (!b.paymentMethod) return fail(res, 400, "Falta el método de pago de Stripe.");
-        let u = db.prepare("SELECT stripeCustomer FROM users WHERE phone=?").get(me.phone);
-        let customer = u && u.stripeCustomer;
-        if (!customer) {
-          const cust = await stripeApi("POST", "/customers",
-            { name: me.name, phone: me.phone, metadata: { help_phone: me.phone } });
-          customer = cust.id;
-        }
-        await stripeApi("POST", "/payment_methods/" + encodeURIComponent(b.paymentMethod) + "/attach",
-          { customer });
-        await stripeApi("POST", "/customers/" + encodeURIComponent(customer),
-          { invoice_settings: { default_payment_method: b.paymentMethod } });
-        const pm = await stripeApi("GET", "/payment_methods/" + encodeURIComponent(b.paymentMethod));
-        db.prepare("UPDATE users SET stripeCustomer=?,cardBrand=?,cardLast4=?,cardMethod=? WHERE phone=?")
-          .run(customer, (pm.card && pm.card.brand) || "Tarjeta",
-            (pm.card && pm.card.last4) || "", b.paymentMethod, me.phone);
+        if (!b.token) return fail(res, 400, "Falta el token de la tarjeta.");
+        const saved = await saveConektaCard(me, b.token);
+        if (!saved.last4)
+          return fail(res, 502, "Conekta no devolvió los datos de la tarjeta.");
+        db.prepare("UPDATE users SET conektaCustomer=?,cardBrand=?,cardLast4=? WHERE phone=?")
+          .run(saved.customer, saved.brand, saved.last4, me.phone);
       }
       return send(res, 200, { account: accountOf("user", me.phone) });
     }
     if (p === "/api/user/card" && req.method === "DELETE") {
       if (me.role !== "user") return fail(res, 403, "Solo los usuarios quitan su tarjeta.");
       const u = userCard(me.phone);
-      if (u && STRIPE_MODE !== "simulado" && u.cardMethod) {
-        try { await stripeApi("POST", "/payment_methods/" + encodeURIComponent(u.cardMethod) + "/detach"); }
-        catch (e) { /* si Stripe ya no lo tiene, seguimos */ }
+      if (u && PAY_MODE !== "simulado" && u.conektaCustomer) {
+        /* Se borran las fuentes de pago del customer en Conekta; el
+           customer se conserva para reusarlo si vuelve a registrar. */
+        try {
+          const cust = await conektaApi("GET",
+            "/customers/" + encodeURIComponent(u.conektaCustomer));
+          const fuentes = (cust.payment_sources && cust.payment_sources.data) || [];
+          for (const s of fuentes) {
+            try {
+              await conektaApi("DELETE", "/customers/" +
+                encodeURIComponent(u.conektaCustomer) + "/payment_sources/" +
+                encodeURIComponent(s.id));
+            } catch (e) { /* si Conekta ya no la tiene, seguimos */ }
+          }
+        } catch (e) { /* si Conekta no responde, se quita igual aquí */ }
       }
-      db.prepare("UPDATE users SET cardBrand=NULL,cardLast4=NULL,cardMethod=NULL WHERE phone=?").run(me.phone);
+      db.prepare("UPDATE users SET cardBrand=NULL,cardLast4=NULL WHERE phone=?").run(me.phone);
       return send(res, 200, { account: accountOf("user", me.phone) });
     }
-    /* Proveedor: destino para RECIBIR pagos (Stripe Connect o simulado). */
-    if (p === "/api/provider/payout" && req.method === "POST") {
-      if (me.role !== "prov") return fail(res, 403, "Solo los proveedores registran dónde recibir pagos.");
-      const b = await readBody(req);
-      if (STRIPE_MODE === "simulado") {
-        const c = simulatedCard(b.number);
-        if (!c) return fail(res, 400, "Modo de prueba: usa una tarjeta de prueba de Stripe (4242 4242 4242 4242).");
-        db.prepare("UPDATE providers SET stripeAccount=?,payoutBrand=?,payoutLast4=?,payoutReady=1 WHERE phone=?")
-          .run("sim_" + me.phone, c.brand, c.last4, me.phone);
-        return send(res, 200, { account: accountOf("prov", me.phone) });
-      }
-      /* Connect Express: crea la cuenta y devuelve el enlace de registro
-         de Stripe (ahí el proveedor pone SU tarjeta/cuenta bancaria). */
-      let prov = db.prepare("SELECT stripeAccount FROM providers WHERE phone=?").get(me.phone);
-      let acct = prov && prov.stripeAccount;
-      if (acct) {
-        /* Si la cuenta guardada no existe en el modo actual de Stripe
-           (p. ej. se creó en modo prueba y ya estamos en vivo), se olvida
-           y se crea una nueva. */
-        try { await stripeApi("GET", "/accounts/" + encodeURIComponent(acct)); }
-        catch (e) {
-          db.prepare("UPDATE providers SET stripeAccount=NULL,payoutReady=0 WHERE phone=?").run(me.phone);
-          acct = null;
-        }
-      }
-      if (!acct) {
-        const created = await stripeApi("POST", "/accounts", {
-          country: "MX", email: undefined,
-          controller: { losses: { payments: "stripe" },
-            fees: { payer: "account" }, stripe_dashboard: { type: "express" } },
-          capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-          metadata: { help_phone: me.phone } });
-        acct = created.id;
-        db.prepare("UPDATE providers SET stripeAccount=? WHERE phone=?").run(acct, me.phone);
-      }
-      const origin = (req.headers.origin || ("http://" + req.headers.host));
-      const link = await stripeApi("POST", "/account_links", {
-        account: acct, type: "account_onboarding",
-        refresh_url: origin + "/#proveedor", return_url: origin + "/#proveedor" });
-      return send(res, 200, { url: link.url, account: accountOf("prov", me.phone) });
-    }
-    if (p === "/api/provider/payout/status" && req.method === "GET") {
-      if (me.role !== "prov") return fail(res, 403, "Solo los proveedores consultan su destino de pago.");
-      if (STRIPE_MODE !== "simulado") {
-        const prov = db.prepare("SELECT stripeAccount FROM providers WHERE phone=?").get(me.phone);
-        if (prov && prov.stripeAccount) {
-          try {
-            const acct = await stripeApi("GET", "/accounts/" + encodeURIComponent(prov.stripeAccount));
-            const ready = !!(acct.payouts_enabled && acct.charges_enabled);
-            const card = acct.external_accounts && acct.external_accounts.data &&
-              acct.external_accounts.data[0];
-            db.prepare("UPDATE providers SET payoutReady=?,payoutBrand=?,payoutLast4=? WHERE phone=?")
-              .run(ready ? 1 : 0, card ? (card.brand || card.bank_name || "Cuenta") : "Stripe",
-                card ? (card.last4 || "") : "····", me.phone);
-          } catch (e) {
-            /* Cuenta de otro modo de Stripe: se olvida para crearla de nuevo. */
-            db.prepare("UPDATE providers SET stripeAccount=NULL,payoutReady=0 WHERE phone=?").run(me.phone);
-          }
-        }
-      }
-      return send(res, 200, { account: accountOf("prov", me.phone) });
-    }
+    /* El proveedor ya NO registra destino de pago en ningún
+       procesador: cobra la cuenta única del dueño y lo ganado por
+       cada proveedor se lee de sus solicitudes completadas
+       (accountOf lo trae como «earnings»). */
 
     /* ---------- cliente ---------- */
     if (p === "/api/requests" && req.method === "POST") {
@@ -983,8 +1004,6 @@ const server = http.createServer(async (req, res) => {
     const mAcc = p.match(/^\/api\/provider\/requests\/([\w-]+)\/accept$/);
     if (mAcc && req.method === "POST") {
       if (me.role !== "prov") return fail(res, 403, "Solo los proveedores aceptan servicios.");
-      if (!providerPayout(me.phone))
-        return fail(res, 403, "Primero registra tu tarjeta para recibir pagos: sin ella no puedes aceptar servicios.");
       const r = db.prepare("SELECT * FROM requests WHERE id=?").get(mAcc[1]);
       if (!r) return fail(res, 404, "Solicitud no encontrada.");
       if (r.svc !== me.service) return fail(res, 403, "Esa solicitud no es de tu servicio.");
@@ -1007,14 +1026,14 @@ const server = http.createServer(async (req, res) => {
       db.prepare("UPDATE requests SET status=? WHERE id=?").run(next, r.id);
       if (next === "completada") {
         try { await prepareCharge({ ...r, status: next }); }
-        catch (e) { console.error("Cargo preparado falló:", e.message); }
+        catch (e) { console.error("Cobro del servicio falló:", e.message); }
       }
       return send(res, 200, { request: reqOut({ ...r, status: next }) });
     }
 
     return fail(res, 404, "Ruta no encontrada.");
   } catch (e) {
-     console.error("[500]", req.method, p, "-", e && e.message);
+    console.error("[500]", req.method, p, "-", e && e.message);
     return fail(res, 500, "Error del servidor.");
   }
 });
