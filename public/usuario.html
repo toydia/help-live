@@ -398,7 +398,7 @@ function wire(){
   $("btnMyReqs").onclick = function(){ userView("user-requests"); renderMyRequests(); };
   $("btnMyCard").onclick = function(){ userView("user-card"); renderCardView(); };
   $("btnSaveCard").onclick = saveCard;
-  $("btnRemoveCard").onclick = removeCard;
+  $("btnRemoveCard").onclick = removeCard; /* Vence (MM/AA): la «/» entra sola tras los dos dígitos del mes. Al borrar NO se vuelve a pintar la diagonal (si el texto nuevo es más corto que el anterior, fue un borrado), así nunca se atora. */ var expPrev = ""; $("cc-exp").addEventListener("input", function(){ var borrando = this.value.length < expPrev.length; var d = this.value.replace(/\D/g,"").slice(0,4); var out = d; if(d.length > 2) out = d.slice(0,2) + "/" + d.slice(2); else if(d.length === 2 && !borrando) out = d + "/"; this.value = out; expPrev = out; });
   $("btnBackHome1").onclick = function(){ userView("user-home"); };
   $("btnBackHome2").onclick = function(){ userView("user-home"); };
   $("btnBackHome3").onclick = function(){ userView("user-home"); renderCardBanner(); };
