@@ -61,17 +61,38 @@ catch (e) { /* ya existe */ }
    paso de corriente prendido («Pronto en tu ciudad», orden del dueño). */
 if (!db.prepare("SELECT id FROM services LIMIT 1").get()) {
   const seed = [
-    ["corriente", "Paso de corriente", 250, 1],
-    ["llanta", "Cambio de llanta", 500, 0],
-    ["compania", "Asistencia de compañía", 350, 0],
+    ["corriente", "Paso de corriente", 150, 1],
+    ["llanta", "Cambio de llanta", 350, 0],
+    ["compania", "Asistencia de compañía", 250, 0],
     ["grua", "Grúa", 1000, 0],
-    ["gasolina", "Gasolina", 250, 0],
-    ["mecanica", "Mecánica básica", 450, 0],
+    ["gasolina", "Gasolina", 150, 0],
+    ["mecanica", "Mecánica básica", 350, 0],
     ["apertura", "Apertura de puerta", 350, 0]
   ];
   const insSvc = db.prepare(
     "INSERT INTO services(id,name,price,active,sort,ts) VALUES(?,?,?,?,?,?)");
   seed.forEach((s, i) => insSvc.run(s[0], s[1], s[2], s[3], i, Date.now()));
+}
+   /* Orden del dueño (2026-12-30): el paso de corriente pasa a costar $150.
+      Migración de UNA sola vez para bases ya creadas: ajusta el precio una
+         vez y deja marca en settings, para no pisar cambios posteriores que
+            el dueño haga desde su panel de Administrador. */
+if (!db.prepare("SELECT v FROM settings WHERE k='precio_corriente_150'").get()) {
+   db.prepare("UPDATE services SET price=150 WHERE id='corriente'").run();
+   db.prepare("INSERT INTO settings(k,v) VALUES('precio_corriente_150','1')").run();
+}
+/* Lista de precios nueva del dueño (2026-12-30): compañía $250,
+   llanta $350, gasolina $150 y mecánica básica $350. Migración de UNA
+      sola vez para bases ya creadas, con su propia marca en settings,
+         para no pisar cambios posteriores que el dueño haga desde su panel
+            de Administrador. (Grúa y apertura no cambian.) */
+if (!db.prepare("SELECT v FROM settings WHERE k='precios_diciembre_2026'").get()) {
+   const updPrecio = db.prepare("UPDATE services SET price=? WHERE id=?");
+   updPrecio.run(250, "compania");
+   updPrecio.run(350, "llanta");
+   updPrecio.run(150, "gasolina");
+   updPrecio.run(350, "mecanica");
+   db.prepare("INSERT INTO settings(k,v) VALUES('precios_diciembre_2026','1')").run();
 }
 /* Columnas de tarjetas (solo REFERENCIAS de Conekta: jamás números de
    tarjeta en esta base). ALTER envuelto por si la columna ya existe.
