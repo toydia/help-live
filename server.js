@@ -8,6 +8,10 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
+/* Anuncio Fácil vive como módulo bajo /anuncios (ver anuncios.js):
+   sus páginas, su API y sus fotos cuelgan de esa ruta y sus datos
+   van en su propia carpeta (ANUNCIOS_DATA_DIR). Help no cambia. */
+const { handleAnuncios, MOUNT: ANUNCIOS_MOUNT } = require("./anuncios");
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -73,26 +77,26 @@ if (!db.prepare("SELECT id FROM services LIMIT 1").get()) {
     "INSERT INTO services(id,name,price,active,sort,ts) VALUES(?,?,?,?,?,?)");
   seed.forEach((s, i) => insSvc.run(s[0], s[1], s[2], s[3], i, Date.now()));
 }
-   /* Orden del dueño (2026-12-30): el paso de corriente pasa a costar $150.
-      Migración de UNA sola vez para bases ya creadas: ajusta el precio una
-         vez y deja marca en settings, para no pisar cambios posteriores que
-            el dueño haga desde su panel de Administrador. */
+/* Orden del dueño (2026-12-30): el paso de corriente pasa a costar $150.
+   Migración de UNA sola vez para bases ya creadas: ajusta el precio una
+   vez y deja marca en settings, para no pisar cambios posteriores que
+   el dueño haga desde su panel de Administrador. */
 if (!db.prepare("SELECT v FROM settings WHERE k='precio_corriente_150'").get()) {
-   db.prepare("UPDATE services SET price=150 WHERE id='corriente'").run();
-   db.prepare("INSERT INTO settings(k,v) VALUES('precio_corriente_150','1')").run();
+  db.prepare("UPDATE services SET price=150 WHERE id='corriente'").run();
+  db.prepare("INSERT INTO settings(k,v) VALUES('precio_corriente_150','1')").run();
 }
 /* Lista de precios nueva del dueño (2026-12-30): compañía $250,
    llanta $350, gasolina $150 y mecánica básica $350. Migración de UNA
-      sola vez para bases ya creadas, con su propia marca en settings,
-         para no pisar cambios posteriores que el dueño haga desde su panel
-            de Administrador. (Grúa y apertura no cambian.) */
+   sola vez para bases ya creadas, con su propia marca en settings,
+   para no pisar cambios posteriores que el dueño haga desde su panel
+   de Administrador. (Grúa y apertura no cambian.) */
 if (!db.prepare("SELECT v FROM settings WHERE k='precios_diciembre_2026'").get()) {
-   const updPrecio = db.prepare("UPDATE services SET price=? WHERE id=?");
-   updPrecio.run(250, "compania");
-   updPrecio.run(350, "llanta");
-   updPrecio.run(150, "gasolina");
-   updPrecio.run(350, "mecanica");
-   db.prepare("INSERT INTO settings(k,v) VALUES('precios_diciembre_2026','1')").run();
+  const updPrecio = db.prepare("UPDATE services SET price=? WHERE id=?");
+  updPrecio.run(250, "compania");
+  updPrecio.run(350, "llanta");
+  updPrecio.run(150, "gasolina");
+  updPrecio.run(350, "mecanica");
+  db.prepare("INSERT INTO settings(k,v) VALUES('precios_diciembre_2026','1')").run();
 }
 /* Columnas de tarjetas (solo REFERENCIAS de Conekta: jamás números de
    tarjeta en esta base). ALTER envuelto por si la columna ya existe.
@@ -622,6 +626,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
   try {
+    /* Anuncio Fácil: todo lo de /anuncios lo contesta su módulo. */
+    if (p === ANUNCIOS_MOUNT || p.startsWith(ANUNCIOS_MOUNT + "/"))
+      return await handleAnuncios(req, res, url);
+
     if (!p.startsWith("/api/")) return serveStatic(req, res, p);
 
     /* ---------- cuentas ---------- */
